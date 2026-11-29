@@ -1,0 +1,142 @@
+import { useCallback, useEffect, useState } from "react";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faBell, faBellSlash, faCircleCheck, faCircleInfo, faSpinner } from "@fortawesome/free-solid-svg-icons";
+import { api } from "./api";
+import { toast } from "./notice";
+
+function decodeBase64Url(value: string): Uint8Array {
+  const padding = "=".repeat((4 - (value.length % 4)) % 4);
+  const base64 = (value + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const raw = atob(base64);
+  return Uint8Array.from(raw, (char) => char.charCodeAt(0));
+}
+
+export function PushNotificationSettings() {
+  const [supported, setSupported] = useState(false);
+  const [permission, setPermission] = useState<NotificationPermission>("default");
+  const [enabled, setEnabled] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const available = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+    setSupported(available);
+    if (!available) return;
+    setPermission(Notification.permission);
+    navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL })
+      .then((registration) => registration.pushManager.getSubscription())
+      .then((subscription) => setEnabled(Boolean(subscription)))
+      .catch(() => setEnabled(false));
+  }, []);
+
+  const enable = useCallback(async () => {
+    setBusy(true);
+    try {
+      if (!supported) throw new Error("เบราว์เซอร์นี้ยังไม่รองรับ Web Push");
+      const key = await api<{ publicKey: string }>("/api/push/public-key");
+      if (!key.publicKey) throw new Error("ระบบยังไม่ได้ตั้งค่ากุญแจ Web Push");
+      const permissionResult = await Notification.requestPermission();
+      setPermission(permissionResult);
+      if (permissionResult !== "granted") throw new Error("คุณยังไม่ได้อนุญาตการแจ้งเตือนจากเบราว์เซอร์");
+      const registration = await navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL });
+      await navigator.serviceWorker.ready;
+      let subscription = await registration.pushManager.getSubscription();
+      if (!subscription) {
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: decodeBase64Url(key.publicKey) as BufferSource,
+        });
+      }
+      await api("/api/me/push-subscriptions", { method: "POST", body: JSON.stringify(subscription.toJSON()) });
+      setEnabled(true);
+      toast.success("เปิดการแจ้งเตือนบนอุปกรณ์นี้แล้ว");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "เปิดการแจ้งเตือนไม่สำเร็จ");
+    } finally {
+      setBusy(false);
+    }
+  }, [supported]);
+
+  const disable = useCallback(async () => {
+    setBusy(true);
+    try {
+      const registration = await navigator.serviceWorker.getRegistration(import.meta.env.BASE_URL);
+      const subscription = await registration?.pushManager.getSubscription();
+      if (subscription) {
+        await api("/api/me/push-subscriptions", { method: "DELETE", body: JSON.stringify(subscription.toJSON()) });
+        await subscription.unsubscribe();
+      }
+      setEnabled(false);
+      toast.success("ปิดการแจ้งเตือนบนอุปกรณ์นี้แล้ว");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "ปิดการแจ้งเตือนไม่สำเร็จ");
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  return <section className="push-settings panel">
+    <div className="push-settings-copy">
+      <span className="push-settings-icon"><FontAwesomeIcon icon={faBell} /></span>
+      <div>
+        <strong>การแจ้งเตือนบนอุปกรณ์</strong>
+        <p>{!supported ? "เบราว์เซอร์นี้ไม่รองรับ Web Push หรือไม่ได้เปิดผ่าน HTTPS" : enabled ? "อุปกรณ์นี้พร้อมรับการแจ้งเตือนเมื่อมีการอัปเดตสถานะหรือข่าวสาร" : permission === "denied" ? "คุณปิดสิทธิ์การแจ้งเตือนในเบราว์เซอร์แล้ว" : "อนุญาตเพื่อรับแจ้งเตือนเมื่อรายงานได้รับการอนุมัติหรือมีข่าวสารใหม่"}</p>
+      </div>
+    </div>
+    {!supported ? <span className="push-unavailable"><FontAwesomeIcon icon={faCircleInfo}/> ไม่รองรับ</span> : enabled
+      ? <button className="button button-outline button-small" disabled={busy} onClick={() => void disable()}><FontAwesomeIcon icon={faBellSlash}/> ปิดการแจ้งเตือน</button>
+      : <button className="button button-primary button-small" disabled={busy || permission === "denied"} onClick={() => void enable()}>{busy ? <FontAwesomeIcon icon={faSpinner} spin/> : <FontAwesomeIcon icon={faBell}/>} เปิดการแจ้งเตือน</button>}
+    {enabled && <span className="push-enabled"><FontAwesomeIcon icon={faCircleCheck}/> เปิดใช้งาน</span>}
+  </section>;
+}
+
+export interface NotificationItem {
+  id: string;
+  notificationType: string;
+  title: string;
+  body: string;
+  urlPath: string | null;
+  imageUrl: string | null;
+  createdAt: string;
+  readAt: string | null;
+}
+
+export default function NotificationsPage() {
+  const [items, setItems] = useState<NotificationItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const result = await api<{ notifications: NotificationItem[] }>("/api/me/notifications");
+      setItems(result.notifications);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "โหลดการแจ้งเตือนไม่สำเร็จ");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+
+  const openItem = async (item: NotificationItem) => {
+    try {
+      if (!item.readAt) {
+        await api(`/api/me/notifications/${item.id}/read`, { method: "PATCH" });
+        setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, readAt: new Date().toISOString() } : entry));
+      }
+      if (item.urlPath) window.location.assign(item.urlPath.startsWith("/") ? `${import.meta.env.BASE_URL.replace(/\/$/, "")}${item.urlPath}` : item.urlPath);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "เปิดการแจ้งเตือนไม่สำเร็จ");
+    }
+  };
+
+  return <div className="page-stack">
+    <div className="page-title-row"><div><div className="eyebrow">NOTIFICATIONS</div><h1>การแจ้งเตือน</h1><p>ติดตามสถานะรายงานและข่าวสารจาก CheckSure</p></div></div>
+    <PushNotificationSettings/>
+    <div className="notification-list">
+      {loading ? <div className="panel loading-state">กำลังโหลดการแจ้งเตือน...</div> : items.length ? items.map((item) => <button type="button" key={item.id} className={`notification-item panel ${item.readAt ? "is-read" : "is-unread"}`} onClick={() => void openItem(item)}>
+        {item.imageUrl && <img src={item.imageUrl} alt="" className="notification-item-image" crossOrigin="use-credentials"/>}
+        <span className="notification-item-content"><strong>{item.title}</strong><span>{item.body}</span><small>{new Date(item.createdAt).toLocaleString("th-TH")}</small></span>
+        {!item.readAt && <span className="notification-unread-dot" aria-label="ยังไม่ได้อ่าน"/>}
+      </button>) : <div className="panel"><div className="empty-state"><span className="empty-icon"><FontAwesomeIcon icon={faBell}/></span><strong>ยังไม่มีการแจ้งเตือน</strong><p>เมื่อมีการเปลี่ยนแปลงสถานะรายงานหรือประกาศใหม่ การแจ้งเตือนจะแสดงที่นี่</p></div></div>}
+    </div>
+  </div>;
+}
