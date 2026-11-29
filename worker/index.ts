@@ -60,6 +60,7 @@ const reportSchema = z.object({
   subjectValue: z.string().trim().min(3).max(180),
   description: z.string().trim().min(30).max(5000),
   lossAmount: z.number().int().min(0).max(100000000).nullable().optional(),
+  additionalDetails: reportDetailsSchema.optional(),
   occurredOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
 });
 const appealSchema = z.object({ explanation: z.string().trim().min(30).max(5000) });
