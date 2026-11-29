@@ -9,7 +9,7 @@ Modern Thai-language trust & reporting portal for online transactions.
 - Cloudflare D1 (SQLite) for relational data
 - Cloudflare R2 for private evidence files
 - Google OAuth 2.0 only; no local username/password authentication
-- IBM Plex Sans Thai Variable, Font Awesome icons, Radix UI Dialog, Sonner toasts
+- TH Sarabun PSK, Font Awesome icons, SweetAlert2 centered dialogs, Tiptap rich-text editor
 
 ## Included in this starter
 
@@ -21,12 +21,15 @@ Modern Thai-language trust & reporting portal for online transactions.
 - Private evidence uploads to an R2 bucket (JPG, PNG, WebP, PDF; 8 MB per file)
 - User account page with own reports, appeals and saved watchlist identifiers
 - Appeal flow that temporarily hides the disputed report while it is reviewed
-- Knowledge-center articles
-- Admin queue for report moderation and appeals
-- Admin audit trail and protected evidence download endpoint
-- D1 schema migration and Cloudflare bindings configuration
+- Expanded incident reporting form with encrypted transaction details and multiple evidence attachments
+- Admin moderation view with private image/PDF previews served through authorization-checked routes
+- Knowledge articles and homepage announcements managed with a Tiptap rich-text editor (formatting, headings, font sizes/families, alignment, lists, tables, images and file links)
+- Admin notification composer for all members or selected members, with optional image attachments
+- Member notification inbox and device-level Web Push subscriptions
+- Durable per-device Web Push queue drained by a Worker Cron trigger
+- D1 schema migrations and Cloudflare bindings configuration
 
-This is a functional first-stage foundation, not a finished, legally reviewed production service. In particular, add full notification delivery, full user-management UI, article editing UI, appeal evidence upload, malware scanning, and independent security testing before opening registration to the public.
+This is an actively developed service foundation, not a finished, legally reviewed production service. Complete real-world end-to-end testing, malware scanning, retention/deletion workflows, and independent security review before public launch.
 
 ## Requirements
 
@@ -92,7 +95,7 @@ For local D1 and R2 development, configure the bindings in `wrangler.jsonc` and 
 
 ## 5. Set production secrets
 
-Use Wrangler to store secrets (do not put production values in `wrangler.jsonc`):
+Use Wrangler or Cloudflare Dashboard to store secrets (do not put production values in `wrangler.jsonc`):
 
 ```bash
 npx wrangler secret put GOOGLE_CLIENT_ID
@@ -106,7 +109,24 @@ npx wrangler secret put ADMIN_EMAILS
 
 `APP_BASE_URL` must be the canonical HTTPS origin, without a trailing slash. `ADMIN_EMAILS` is a comma-separated allowlist of administrator Google email addresses.
 
-## 6. Deploy
+
+## 6.1. Enable Web Push delivery
+
+In addition to the Worker secrets above, create an application-server VAPID key pair locally:
+
+```bash
+npm run vapid:generate
+```
+
+The command prints three values. Store them as **Worker Secrets** for the production `checksure` Worker:
+
+- `VAPID_SUBJECT` — a `mailto:` contact address for the service operator
+- `VAPID_PUBLIC_KEY` — the public application-server key
+- `VAPID_PRIVATE_KEY` — the private signing key; keep it secret and never commit it
+
+After the secrets are saved, deploy the Worker again. The `* * * * *` Cron trigger drains the durable push queue in small batches. Users must enable notifications from their signed-in account on each device/browser. The in-app inbox works independently of Web Push permission.
+
+## 7. Deploy
 
 ```bash
 npm run deploy
@@ -121,9 +141,9 @@ For GitHub-based continuous deployment, connect this repository to Cloudflare Wo
 - Target identifiers are encrypted with AES-GCM at rest. A keyed HMAC index is used for exact-match lookup; raw identifiers are not indexed in plaintext.
 - Descriptions and appeal explanations are encrypted at rest. Admin review endpoints decrypt them only after administrator authorization.
 - Public summaries are entered by an administrator after redaction; submitted descriptions are never copied automatically to public pages.
-- Evidence files are stored in a private R2 bucket and downloaded only through an administrator-authorized Worker endpoint.
+- Evidence files are stored in a private R2 bucket and downloaded only through an administrator-authorized Worker endpoint. Editorial media is served only to administrators, recipients, or readers of published content.
 - Session cookies are HttpOnly, SameSite=Lax, Secure on HTTPS, and stored in D1 as hashes rather than raw bearer tokens.
-- Mutating API requests require a same-origin `Origin` header.
+- Mutating API requests require an allowlisted `Origin` header; the GitHub Pages frontend is explicitly allowlisted for credentialed Worker API requests.
 
 Before production, implement explicit retention/deletion workflows, data-subject request handling, malware scanning and stricter file/content review, alert delivery, staff roles, abuse reporting, backup/restore tests, rate limiting at the edge, and an independent security review.
 
