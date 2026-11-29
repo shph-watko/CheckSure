@@ -1,0 +1,1 @@
+ALTER TABLE api_applications ADD COLUMN applicant_response TEXT;
