@@ -224,6 +224,32 @@ async function createUserNotification(
   return { notificationId: id, recipients: uniqueIds.length, push };
 }
 
+async function createBroadcastNotification(
+  env: Env,
+  notification: { type: "news" | "announcement"; title: string; body: string; urlPath: string; imageMediaId?: string | null },
+) {
+  const id = crypto.randomUUID();
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO notifications (id, notification_type, title, body, url_path, image_media_id, target_type, status, sent_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'all', 'sent', datetime('now'))`,
+    ).bind(id, notification.type, notification.title, notification.body, notification.urlPath, notification.imageMediaId ?? null),
+    env.DB.prepare(
+      "INSERT INTO notification_recipients (notification_id, user_id) SELECT ?, id FROM users",
+    ).bind(id),
+  ]);
+  const allUsers = await env.DB.prepare("SELECT id FROM users ORDER BY created_at LIMIT 1000").all<{ id: string }>();
+  const userIds = (allUsers.results ?? []).map((row) => row.id);
+  const push = await sendPushToUsers(env, userIds, {
+    title: notification.title,
+    body: notification.body,
+    url: notification.urlPath,
+    notificationId: id,
+    kind: notification.type,
+  });
+  return { notificationId: id, push };
+}
+
 function makePublicId(prefix: "CS" | "AP") {
   const date = new Date();
   const y = date.getUTCFullYear();
@@ -1352,6 +1378,13 @@ app.post("/api/admin/articles", async (c) => {
     JSON.stringify(rich.document), parsed.data.isPublished ? 1 : 0, parsed.data.isPublished ? 1 : 0).run();
   await syncContentMedia(c.env, admin.id, "article", id, rich.mediaIds);
   await writeAudit(c.env, admin.id, "article_created", "article", id, { slug: parsed.data.slug, published: parsed.data.isPublished });
+  if (parsed.data.isPublished) {
+    await createBroadcastNotification(c.env, {
+      type: "news", title: "ข่าวสารใหม่: " + parsed.data.title,
+      body: parsed.data.summary, urlPath: "/knowledge/" + parsed.data.slug,
+      imageMediaId: rich.mediaIds[0] ?? null,
+    });
+  }
   return c.json({ ok: true, id }, 201);
 });
 
@@ -1365,7 +1398,7 @@ app.patch("/api/admin/articles/:id", async (c) => {
   const rich = validateRichDocument(parsed.data.bodyJson);
   if (!rich) return jsonError(c, "เนื้อหาบทความไม่ถูกต้องหรือยาวเกินกำหนด");
   const id = c.req.param("id");
-  const existing = await c.env.DB.prepare("SELECT id FROM articles WHERE id = ?").bind(id).first();
+  const existing = await c.env.DB.prepare("SELECT id, is_published, title FROM articles WHERE id = ?").bind(id).first<{ id: string; is_published: number; title: string }>();
   if (!existing) return jsonError(c, "ไม่พบบทความ", 404);
   await c.env.DB.prepare(
     `UPDATE articles SET slug = ?, title = ?, summary = ?, category = ?, body_json = ?, is_published = ?,
@@ -1375,6 +1408,13 @@ app.patch("/api/admin/articles/:id", async (c) => {
     JSON.stringify(rich.document), parsed.data.isPublished ? 1 : 0, parsed.data.isPublished ? 1 : 0, id).run();
   await syncContentMedia(c.env, admin.id, "article", id, rich.mediaIds);
   await writeAudit(c.env, admin.id, "article_updated", "article", id, { published: parsed.data.isPublished });
+  if (parsed.data.isPublished && existing.is_published !== 1) {
+    await createBroadcastNotification(c.env, {
+      type: "news", title: "ข่าวสารใหม่: " + parsed.data.title,
+      body: parsed.data.summary, urlPath: "/knowledge/" + parsed.data.slug,
+      imageMediaId: rich.mediaIds[0] ?? null,
+    });
+  }
   return c.json({ ok: true });
 });
 
@@ -1416,6 +1456,13 @@ app.post("/api/admin/announcements", async (c) => {
     admin.id, parsed.data.status).run();
   await syncContentMedia(c.env, admin.id, "announcement", id, rich.mediaIds);
   await writeAudit(c.env, admin.id, "announcement_created", "announcement", id, { status: parsed.data.status });
+  if (parsed.data.status === "published" && (!parsed.data.startsAt || parsed.data.startsAt <= new Date().toISOString())) {
+    await createBroadcastNotification(c.env, {
+      type: "announcement", title: "ประกาศใหม่: " + parsed.data.title,
+      body: parsed.data.summary || "มีประกาศใหม่จาก CheckSure",
+      urlPath: "/", imageMediaId: rich.mediaIds[0] ?? null,
+    });
+  }
   return c.json({ ok: true, id }, 201);
 });
 
@@ -1430,7 +1477,7 @@ app.patch("/api/admin/announcements/:id", async (c) => {
   if (!rich) return jsonError(c, "เนื้อหาประกาศไม่ถูกต้อง");
   if (parsed.data.startsAt && parsed.data.endsAt && parsed.data.endsAt <= parsed.data.startsAt) return jsonError(c, "วันสิ้นสุดต้องอยู่หลังวันเริ่มแสดง");
   const id = c.req.param("id");
-  const exists = await c.env.DB.prepare("SELECT id FROM announcements WHERE id = ?").bind(id).first();
+  const exists = await c.env.DB.prepare("SELECT id, status, title FROM announcements WHERE id = ?").bind(id).first<{ id: string; status: string; title: string }>();
   if (!exists) return jsonError(c, "ไม่พบประกาศ", 404);
   await c.env.DB.prepare(
     `UPDATE announcements SET title = ?, summary = ?, body_json = ?, status = ?, starts_at = ?, ends_at = ?,
@@ -1440,6 +1487,13 @@ app.patch("/api/admin/announcements/:id", async (c) => {
     parsed.data.startsAt ?? null, parsed.data.endsAt ?? null, parsed.data.showOnHome ? 1 : 0, parsed.data.status, id).run();
   await syncContentMedia(c.env, admin.id, "announcement", id, rich.mediaIds);
   await writeAudit(c.env, admin.id, "announcement_updated", "announcement", id, { status: parsed.data.status });
+  if (parsed.data.status === "published" && exists.status !== "published" && (!parsed.data.startsAt || parsed.data.startsAt <= new Date().toISOString())) {
+    await createBroadcastNotification(c.env, {
+      type: "announcement", title: "ประกาศใหม่: " + parsed.data.title,
+      body: parsed.data.summary || "มีประกาศใหม่จาก CheckSure",
+      urlPath: "/", imageMediaId: rich.mediaIds[0] ?? null,
+    });
+  }
   return c.json({ ok: true });
 });
 
