@@ -214,8 +214,7 @@ export default function ApiProgramPage({ user, onLogin }: { user: User | null; o
       <div className="api-hero">
         <div className="api-hero-kicker">CHECKSURE API PROGRAM</div>
         <div className="api-hero-copy"><h1>เชื่อมต่อข้อมูลตรวจสอบ<br />เข้ากับระบบขององค์กร</h1><p>สำหรับร้านค้า แพลตฟอร์ม และบริษัทที่ต้องการตรวจสอบสัญญาณความเสี่ยงก่อนทำธุรกรรม ผ่าน API ที่มีการอนุมัติและกำหนดสิทธิ์เป็นรายองค์กร</p></div>
-        <div className="api-hero-mark"><FontAwesomeIcon icon={faCode} /></div>
-      </div>
+        </div>
       <div className="api-login panel"><FontAwesomeIcon icon={faLock} /><div><strong>ต้องเข้าสู่ระบบก่อนยื่นคำร้อง</strong><p>ใช้บัญชี Google เพื่อผูกคำร้องและ API key เข้ากับผู้รับผิดชอบ</p></div><button className="button button-primary" onClick={onLogin}>เข้าสู่ระบบ</button></div>
     </div>;
   }
