@@ -1285,7 +1285,12 @@ app.get("/api/admin/notifications", async (c) => {
   if (!admin) return jsonError(c, "ไม่มีสิทธิ์ใช้งานส่วนผู้ดูแล", 403);
   const rows = await c.env.DB.prepare(
     `SELECT n.id, n.notification_type, n.title, n.body, n.url_path, n.target_type, n.sent_at, n.created_at,
-      n.image_media_id, (SELECT COUNT(*) FROM notification_recipients nr WHERE nr.notification_id = n.id) AS recipient_count
+      n.image_media_id,
+      (SELECT COUNT(*) FROM notification_recipients nr WHERE nr.notification_id = n.id) AS recipient_count,
+      (SELECT COUNT(*) FROM notification_push_queue q WHERE q.notification_id = n.id) AS push_total,
+      (SELECT COUNT(*) FROM notification_push_queue q WHERE q.notification_id = n.id AND q.status = 'sent') AS push_sent,
+      (SELECT COUNT(*) FROM notification_push_queue q WHERE q.notification_id = n.id AND q.status = 'pending') AS push_pending,
+      (SELECT COUNT(*) FROM notification_push_queue q WHERE q.notification_id = n.id AND q.status = 'failed') AS push_failed
      FROM notifications n ORDER BY n.created_at DESC LIMIT 50`,
   ).all();
   return c.json({ notifications: rows.results ?? [] });
