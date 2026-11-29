@@ -8,6 +8,15 @@
     <title>CheckSure — เช็กชัวร์ ก่อนซื้อ ก่อนขาย</title>
   </head>
   <body>
+    <script>
+      (function () {
+        var isGitHubPages = location.hostname === "shph-watko.github.io";
+        var isBuiltPage = document.querySelector('script[type="module"][src^="/CheckSure/assets/"]');
+        if (isGitHubPages && !isBuiltPage) {
+          location.replace("https://checksure.hr-phonixcenter.workers.dev/" + location.search + location.hash);
+        }
+      })();
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
