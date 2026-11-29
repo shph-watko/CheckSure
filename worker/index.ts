@@ -840,7 +840,7 @@ app.post("/api/me/push-subscriptions/test", async (c) => {
     body: "หากเห็นข้อความนี้ แสดงว่าอุปกรณ์ได้รับ Web Push จาก CheckSure แล้ว",
     urlPath: "/notifications",
   });
-  await processPushQueue(c.env);
+  const pushResult = await processPushQueue(c.env);
   const delivery = await c.env.DB.prepare(
     `SELECT
       (SELECT COUNT(*) FROM notification_push_queue WHERE notification_id = ? AND status = 'sent') AS sent,
@@ -858,7 +858,7 @@ app.post("/api/me/push-subscriptions/test", async (c) => {
     pushSent: Number(delivery?.sent ?? 0),
     pushPending: Number(delivery?.pending ?? 0),
     pushFailed: Number(delivery?.failed ?? 0),
-    pushRetried: Number(delivery.retried ?? 0),
+    pushRetried: Number(pushResult.retried ?? 0),
     pushError: safeError,
   }, 201);
 });
