@@ -11,7 +11,7 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 import { faGoogle } from "@fortawesome/free-brands-svg-icons";
 import { Toaster, toast } from "sonner";
-import { api, type Report, type User } from "./api";
+import { api, apiUrl, type Report, type User } from "./api";
 import ApiProgramPage from "./ApiProgramPage";
 import ApiAdminQueue from "./ApiAdminQueue";
 
@@ -31,7 +31,7 @@ function GoogleLoginDialog({ open, onOpenChange }: { open: boolean; onOpenChange
           <Dialog.Description className="dialog-description">
             ใช้บัญชี Google เพื่อส่งรายงาน ติดตามสถานะ และจัดการข้อมูลของคุณ
           </Dialog.Description>
-          <a className="google-button" href="/api/auth/google">
+          <a className="google-button" href={apiUrl("/api/auth/google")}>
             <Icon icon={faGoogle} />
             <span>เข้าใช้งานด้วย Google</span>
           </a>
@@ -555,7 +555,7 @@ function AdminPage({ user }: { user: User | null }) {
 }
 
 function App() {
-  return <BrowserRouter><Shell /></BrowserRouter>;
+  return <BrowserRouter basename={import.meta.env.BASE_URL}><Shell /></BrowserRouter>;
 }
 
 export default App;
