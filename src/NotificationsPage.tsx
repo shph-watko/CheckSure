@@ -115,6 +115,7 @@ export function PushNotificationSettings() {
         pushSent: number;
         pushPending: number;
         pushFailed: number;
+        pushRetried: number;
         pushError: string | null;
       }>("/api/me/push-subscriptions/test", { method: "POST" });
       if (!result.pushQueued) {
@@ -124,6 +125,8 @@ export function PushNotificationSettings() {
         toast.success("Push Service รับการแจ้งเตือนทดสอบแล้ว กรุณาตรวจสอบแถบแจ้งเตือนของโทรศัพท์");
       } else if (result.pushFailed > 0) {
         toast.error("ส่ง Web Push ไม่สำเร็จ: " + (result.pushError ?? "บริการ Push ปฏิเสธคำขอ กรุณาตรวจสอบสิทธิ์การแจ้งเตือนหรือสมัครอุปกรณ์ใหม่"));
+      } else if (result.pushError || result.pushRetried > 0) {
+        toast.error("บริการ Push ปฏิเสธการส่ง: " + (result.pushError ?? "การส่งยังไม่สำเร็จ กรุณาลองใหม่"));
       } else if (result.pushPending > 0) {
         toast.info("การแจ้งเตือนยังอยู่ในคิว กรุณารอสักครู่แล้วตรวจสอบอีกครั้ง");
       } else {
