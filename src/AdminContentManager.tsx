@@ -251,7 +251,7 @@ export default function AdminContentManager({ mode }: { mode: Mode }) {
     try {
       const response = await api<{
         recipientCount: number;
-        push: { sent: number; failed: number; skipped: boolean; truncated: boolean };
+        push: { queued: number };
       }>("/api/admin/notifications", {
         method: "POST",
         body: JSON.stringify({
@@ -265,8 +265,8 @@ export default function AdminContentManager({ mode }: { mode: Mode }) {
       });
       const result = response.push;
       toast.success(
-        "ส่ง Inbox ถึง " + response.recipientCount.toLocaleString("th-TH") + " บัญชีแล้ว · Web Push " +
-        (result.skipped ? "ยังไม่ได้ตั้งค่า VAPID" : result.sent + " อุปกรณ์" + (result.truncated ? " (ส่งได้บางส่วนในรอบนี้)" : "")),
+        "ส่ง Inbox ถึง " + response.recipientCount.toLocaleString("th-TH") +
+        " บัญชีแล้ว · เข้าคิว Web Push " + result.queued.toLocaleString("th-TH") + " อุปกรณ์",
       );
       setTitle("");
       setNoticeText("");
