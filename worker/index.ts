@@ -665,19 +665,135 @@ app.delete("/api/me/alerts/:id", async (c) => {
 
 app.get("/api/knowledge", async (c) => {
   const rows = await c.env.DB.prepare(
-    "SELECT slug, title, summary, category, published_at FROM articles WHERE is_published = 1 ORDER BY published_at DESC LIMIT 50",
+    "SELECT slug, title, summary, category, published_at, body_json FROM articles WHERE is_published = 1 ORDER BY published_at DESC LIMIT 50",
   ).all();
   return c.json({ articles: rows.results ?? [] });
 });
 
 app.get("/api/knowledge/:slug", async (c) => {
   const row = await c.env.DB.prepare(
-    "SELECT slug, title, summary, category, body_markdown, published_at FROM articles WHERE slug = ? AND is_published = 1",
+    "SELECT slug, title, summary, category, body_markdown, body_json, published_at FROM articles WHERE slug = ? AND is_published = 1",
   ).bind(c.req.param("slug")).first();
   if (!row) return jsonError(c, "ไม่พบบทความ", 404);
   return c.json({ article: row });
 });
 
+app.get("/api/announcements", async (c) => {
+  const rows = await c.env.DB.prepare(
+    `SELECT id, title, summary, body_json, starts_at, ends_at, published_at
+     FROM announcements
+     WHERE status = 'published' AND show_on_home = 1
+       AND (starts_at IS NULL OR starts_at <= datetime('now'))
+       AND (ends_at IS NULL OR ends_at >= datetime('now'))
+     ORDER BY published_at DESC LIMIT 10`,
+  ).all();
+  return c.json({ announcements: rows.results ?? [] });
+});
+
+app.get("/api/content/media/:id", async (c) => {
+  const row = await c.env.DB.prepare(
+    "SELECT id, object_key, original_name, content_type FROM editorial_media WHERE id = ?",
+  ).bind(c.req.param("id")).first<{ id: string; object_key: string; original_name: string; content_type: string }>();
+  if (!row) return jsonError(c, "ไม่พบไฟล์", 404);
+  const admin = await requireAdmin(c);
+  let allowed = Boolean(admin);
+  if (!allowed) {
+    const publicContent = await c.env.DB.prepare(
+      `SELECT 1 AS ok FROM content_media cm
+       LEFT JOIN articles a ON cm.content_type = 'article' AND a.id = cm.content_id
+       LEFT JOIN announcements an ON cm.content_type = 'announcement' AND an.id = cm.content_id
+       WHERE cm.media_id = ? AND (
+         (cm.content_type = 'article' AND a.is_published = 1) OR
+         (cm.content_type = 'announcement' AND an.status = 'published'
+           AND (an.starts_at IS NULL OR an.starts_at <= datetime('now'))
+           AND (an.ends_at IS NULL OR an.ends_at >= datetime('now')))
+       ) LIMIT 1`,
+    ).bind(row.id).first();
+    if (publicContent) allowed = true;
+  }
+  if (!allowed) {
+    const user = await requireUser(c);
+    if (user) {
+      const notificationContent = await c.env.DB.prepare(
+        `SELECT 1 AS ok FROM notifications n
+         JOIN notification_recipients nr ON nr.notification_id = n.id
+         WHERE n.image_media_id = ? AND nr.user_id = ? LIMIT 1`,
+      ).bind(row.id, user.id).first();
+      allowed = Boolean(notificationContent);
+    }
+  }
+  if (!allowed) return jsonError(c, "ไม่มีสิทธิ์เข้าถึงไฟล์นี้", 403);
+  const object = await c.env.EVIDENCE_BUCKET.get(row.object_key);
+  if (!object) return jsonError(c, "ไม่พบไฟล์ในพื้นที่จัดเก็บ", 404);
+  const inline = row.content_type.startsWith("image/") || row.content_type === "application/pdf";
+  c.header("Content-Type", row.content_type);
+  c.header("Content-Disposition", `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(row.original_name)}`);
+  c.header("Cache-Control", admin ? "private, no-store" : "public, max-age=300");
+  c.header("X-Content-Type-Options", "nosniff");
+  c.header("Content-Security-Policy", "default-src 'none'; sandbox");
+  return c.body(object.body);
+});
+
+
+
+app.get("/api/push/public-key", (c) => {
+  if (!c.env.VAPID_PUBLIC_KEY) return jsonError(c, "ระบบยังไม่ได้ตั้งค่า Web Push", 503);
+  return c.json({ publicKey: c.env.VAPID_PUBLIC_KEY });
+});
+
+app.post("/api/me/push-subscriptions", async (c) => {
+  const user = await requireUser(c);
+  if (!user) return jsonError(c, "กรุณาเข้าสู่ระบบ", 401);
+  let body: unknown;
+  try { body = await c.req.json(); } catch { return jsonError(c, "ข้อมูล subscription ไม่ถูกต้อง"); }
+  const parsed = pushSubscriptionSchema.safeParse(body);
+  if (!parsed.success) return jsonError(c, "ข้อมูล subscription ไม่ถูกต้อง");
+  try {
+    await savePushSubscription(c.env, user.id, parsed.data, c.req.header("User-Agent") ?? null);
+    return c.json({ ok: true });
+  } catch (error) {
+    return jsonError(c, error instanceof Error ? error.message : "บันทึกอุปกรณ์ไม่สำเร็จ");
+  }
+});
+
+app.delete("/api/me/push-subscriptions", async (c) => {
+  const user = await requireUser(c);
+  if (!user) return jsonError(c, "กรุณาเข้าสู่ระบบ", 401);
+  let body: unknown;
+  try { body = await c.req.json(); } catch { return jsonError(c, "ข้อมูล subscription ไม่ถูกต้อง"); }
+  const parsed = pushSubscriptionSchema.safeParse(body);
+  if (!parsed.success) return jsonError(c, "ข้อมูล subscription ไม่ถูกต้อง");
+  await deletePushSubscription(c.env, parsed.data);
+  return c.json({ ok: true });
+});
+
+app.get("/api/me/notifications", async (c) => {
+  const user = await requireUser(c);
+  if (!user) return jsonError(c, "กรุณาเข้าสู่ระบบ", 401);
+  const rows = await c.env.DB.prepare(
+    `SELECT n.id, n.notification_type, n.title, n.body, n.url_path, n.image_media_id, n.created_at, nr.read_at
+     FROM notification_recipients nr JOIN notifications n ON n.id = nr.notification_id
+     WHERE nr.user_id = ? AND n.status = 'sent'
+     ORDER BY n.created_at DESC LIMIT 100`,
+  ).bind(user.id).all<{
+    id: string; notification_type: string; title: string; body: string; url_path: string | null;
+    image_media_id: string | null; created_at: string; read_at: string | null;
+  }>();
+  return c.json({ notifications: (rows.results ?? []).map((row) => ({
+    id: row.id, notificationType: row.notification_type, title: row.title, body: row.body,
+    urlPath: row.url_path, imageUrl: row.image_media_id ? `/api/content/media/${row.image_media_id}` : null,
+    createdAt: row.created_at, readAt: row.read_at,
+  })) });
+});
+
+app.patch("/api/me/notifications/:id/read", async (c) => {
+  const user = await requireUser(c);
+  if (!user) return jsonError(c, "กรุณาเข้าสู่ระบบ", 401);
+  await c.env.DB.prepare(
+    "UPDATE notification_recipients SET read_at = COALESCE(read_at, datetime('now')) WHERE notification_id = ? AND user_id = ?",
+  ).bind(c.req.param("id"), user.id).run();
+  return c.json({ ok: true });
+});
 
 /* Organization API access: applications, one-time key delivery, revocation and metered checks. */
 app.post("/api/me/api-applications", async (c) => {
