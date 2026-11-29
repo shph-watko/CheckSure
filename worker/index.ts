@@ -3,6 +3,8 @@ import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { jwtVerify, createRemoteJWKSet } from "jose";
 import { z } from "zod";
 import type { Env, User } from "./types";
+import { validateRichDocument } from "./rich-content";
+import { deletePushSubscription, savePushSubscription, sendPushToUsers } from "./push";
 import {
   createLookupHash,
   createPkceChallenge,
@@ -24,6 +26,24 @@ const GOOGLE_JWKS = createRemoteJWKSet(new URL("https://www.googleapis.com/oauth
 const app = new Hono<{ Bindings: Env }>();
 
 const subjectTypes = ["bank_account", "phone", "promptpay", "seller_name", "social_url", "website", "other"] as const;
+const reportDetailsSchema = z.object({
+  platform: z.string().trim().max(100).optional().default(""),
+  orderNumber: z.string().trim().max(120).optional().default(""),
+  productName: z.string().trim().max(180).optional().default(""),
+  productDescription: z.string().trim().max(1200).optional().default(""),
+  listingUrl: z.string().trim().max(500).optional().default(""),
+  contactChannel: z.string().trim().max(100).optional().default(""),
+  contactName: z.string().trim().max(120).optional().default(""),
+  paymentMethod: z.string().trim().max(100).optional().default(""),
+  bankName: z.string().trim().max(120).optional().default(""),
+  transferDate: z.string().trim().max(40).optional().default(""),
+  shippingCompany: z.string().trim().max(100).optional().default(""),
+  trackingNumber: z.string().trim().max(120).optional().default(""),
+  contactAttempts: z.string().trim().max(2000).optional().default(""),
+  responseSummary: z.string().trim().max(2000).optional().default(""),
+  policeReportNumber: z.string().trim().max(100).optional().default(""),
+  additionalNotes: z.string().trim().max(2000).optional().default(""),
+});
 const reportSchema = z.object({
   subjectRole: z.enum(["seller", "buyer"]),
   category: z.enum([
@@ -94,8 +114,30 @@ const articleSchema = z.object({
   title: z.string().trim().min(5).max(180),
   summary: z.string().trim().min(10).max(300),
   category: z.string().trim().min(2).max(60),
-  bodyMarkdown: z.string().trim().min(20).max(20000),
+  bodyJson: z.unknown(),
   isPublished: z.boolean(),
+});
+const announcementSchema = z.object({
+  title: z.string().trim().min(5).max(180),
+  summary: z.string().trim().max(300).default(""),
+  bodyJson: z.unknown(),
+  status: z.enum(["draft", "published", "archived"]),
+  startsAt: z.string().datetime().nullable().optional(),
+  endsAt: z.string().datetime().nullable().optional(),
+  showOnHome: z.boolean().default(true),
+});
+const adminNotificationSchema = z.object({
+  title: z.string().trim().min(3).max(120),
+  body: z.string().trim().min(3).max(500),
+  urlPath: z.string().trim().max(500).nullable().optional(),
+  targetType: z.enum(["all", "selected"]),
+  userIds: z.array(z.string().uuid()).max(250).default([]),
+  imageMediaId: z.string().uuid().nullable().optional(),
+});
+const pushSubscriptionSchema = z.object({
+  endpoint: z.string().url().refine((value) => new URL(value).protocol === "https:"),
+  expirationTime: z.number().nullable().optional(),
+  keys: z.object({ p256dh: z.string().min(40).max(200), auth: z.string().min(16).max(100) }),
 });
 
 function jsonError(c: Context<{ Bindings: Env }>, message: string, status: 400 | 401 | 403 | 404 | 409 | 413 | 415 | 429 | 500 = 400) {
@@ -155,6 +197,31 @@ async function writeAudit(
   await env.DB.prepare(
     "INSERT INTO admin_audit (id, admin_user_id, action, entity_type, entity_id, details_json) VALUES (?, ?, ?, ?, ?, ?)",
   ).bind(crypto.randomUUID(), adminId, action, entityType, entityId, details ? JSON.stringify(details) : null).run();
+}
+
+async function createUserNotification(
+  env: Env,
+  userIds: string[],
+  notification: { type: "report_status" | "appeal_status" | "custom" | "news" | "announcement"; title: string; body: string; urlPath?: string | null; imageMediaId?: string | null },
+) {
+  const uniqueIds = [...new Set(userIds)].slice(0, 1000);
+  if (!uniqueIds.length) return { notificationId: null, recipients: 0, push: { sent: 0, failed: 0, skipped: true, truncated: false } };
+  const id = crypto.randomUUID();
+  const statements = [
+    env.DB.prepare(
+      `INSERT INTO notifications (id, notification_type, title, body, url_path, image_media_id, target_type, status, sent_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'selected', 'sent', datetime('now'))`,
+    ).bind(id, notification.type, notification.title, notification.body, notification.urlPath ?? null, notification.imageMediaId ?? null),
+    ...uniqueIds.map((userId) => env.DB.prepare(
+      "INSERT OR IGNORE INTO notification_recipients (notification_id, user_id) VALUES (?, ?)",
+    ).bind(id, userId)),
+  ];
+  await env.DB.batch(statements);
+  const push = await sendPushToUsers(env, uniqueIds, {
+    title: notification.title, body: notification.body,
+    url: notification.urlPath ?? "/notifications", notificationId: id, kind: notification.type,
+  });
+  return { notificationId: id, recipients: uniqueIds.length, push };
 }
 
 function makePublicId(prefix: "CS" | "AP") {
@@ -466,9 +533,10 @@ app.post("/api/reports", async (c) => {
   const descriptionCiphertext = await encryptText(c.env, parsed.data.description);
   await c.env.DB.batch([
     c.env.DB.prepare(
-      `INSERT INTO reports (id, public_id, reporter_user_id, subject_role, category, description_ciphertext, loss_amount, occurred_on)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO reports (id, public_id, reporter_user_id, subject_role, category, description_ciphertext, details_ciphertext, loss_amount, occurred_on)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(reportId, publicId, user.id, parsed.data.subjectRole, parsed.data.category, descriptionCiphertext,
+      await encryptText(c.env, JSON.stringify(parsed.data.additionalDetails ?? {})),
       parsed.data.lossAmount ?? null, parsed.data.occurredOn ?? null),
     c.env.DB.prepare(
       `INSERT INTO report_subjects (id, report_id, subject_type, lookup_hash, value_ciphertext, masked_value)
@@ -864,15 +932,17 @@ app.get("/api/admin/reports", async (c) => {
   const status = c.req.query("status") ?? "pending";
   if (!["pending", "published", "rejected", "disputed", "removed"].includes(status)) return jsonError(c, "สถานะไม่ถูกต้อง");
   const rows = await c.env.DB.prepare(
-    `SELECT r.id, r.public_id, r.subject_role, r.category, r.description_ciphertext, r.loss_amount, r.occurred_on,
+    `SELECT r.id, r.public_id, r.subject_role, r.category, r.description_ciphertext, r.details_ciphertext, r.loss_amount, r.occurred_on,
       r.status, r.created_at, u.email AS reporter_email,
       s.subject_type, s.value_ciphertext, s.masked_value,
-      (SELECT COUNT(*) FROM evidence_files e WHERE e.report_id = r.id) AS evidence_count
+      (SELECT COUNT(*) FROM evidence_files e WHERE e.report_id = r.id) AS evidence_count,
+      (SELECT json_group_array(json_object('id', e.id, 'originalName', e.original_name, 'contentType', e.content_type, 'byteSize', e.byte_size, 'createdAt', e.created_at))
+       FROM evidence_files e WHERE e.report_id = r.id) AS evidence_json
      FROM reports r JOIN users u ON u.id = r.reporter_user_id
      LEFT JOIN report_subjects s ON s.report_id = r.id
      WHERE r.status = ? ORDER BY r.created_at ASC LIMIT 100`,
   ).bind(status).all<{
-    id: string; public_id: string; subject_role: string; category: string; description_ciphertext: string;
+    id: string; public_id: string; subject_role: string; category: string; description_ciphertext: string; details_ciphertext: string | null; evidence_json: string;
     loss_amount: number | null; occurred_on: string | null; status: string; created_at: string; reporter_email: string;
     subject_type: string; value_ciphertext: string; masked_value: string; evidence_count: number;
   }>();
@@ -882,6 +952,8 @@ app.get("/api/admin/reports", async (c) => {
     subjectRole: row.subject_role,
     category: row.category,
     description: await decryptText(c.env, row.description_ciphertext),
+    additionalDetails: row.details_ciphertext ? JSON.parse(await decryptText(c.env, row.details_ciphertext)) : {},
+    evidence: (() => { try { return JSON.parse(row.evidence_json || "[]"); } catch { return []; } })(),
     subjectType: row.subject_type,
     subjectValue: await decryptText(c.env, row.value_ciphertext),
     maskedValue: row.masked_value,
@@ -964,7 +1036,8 @@ app.get("/api/admin/evidence/:id", async (c) => {
   if (!object) return jsonError(c, "ไม่พบไฟล์ในพื้นที่จัดเก็บ", 404);
   await writeAudit(c.env, admin.id, "evidence_viewed", "evidence", c.req.param("id"));
   c.header("Content-Type", row.content_type);
-  c.header("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(row.original_name)}`);
+  const inlineType = ["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(row.content_type);
+  c.header("Content-Disposition", `${inlineType ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(row.original_name)}`);
   c.header("Cache-Control", "private, no-store");
   c.header("X-Content-Type-Options", "nosniff");
   return c.body(object.body);
