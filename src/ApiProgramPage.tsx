@@ -6,7 +6,7 @@ import {
   faCopy, faKey, faLock, faNetworkWired, faRotate,
   faShieldHalved, faTrashCan, faTriangleExclamation,
 } from "@fortawesome/free-solid-svg-icons";
-import { toast } from "./notice";
+import { confirmAction, toast } from "./notice";
 import { api, API_BASE_URL, type User } from "./api";
 
 type Application = {
@@ -185,7 +185,8 @@ export default function ApiProgramPage({ user, onLogin }: { user: User | null; o
   };
 
   const revokeKey = async (id: string) => {
-    if (!window.confirm("ยืนยันเพิกถอน API key นี้? ระบบที่ใช้ key นี้จะเรียก API ไม่ได้ทันที")) return;
+    const confirmed = await confirmAction("API key นี้จะถูกเพิกถอนทันที และระบบที่ใช้งานอยู่จะเรียก API ไม่ได้อีก", "ยืนยันเพิกถอน API key", "เพิกถอน API key");
+    if (!confirmed) return;
     try {
       await api(`/api/me/api-keys/${id}/revoke`, { method: "POST" });
       setRevealed((previous) => {
