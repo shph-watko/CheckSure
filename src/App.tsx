@@ -299,13 +299,57 @@ function LoginGate({ onLogin, title, detail }: { onLogin: () => void; title: str
 }
 
 function ReportPage({ user, onLogin }: { user: User | null; onLogin: () => void }) {
-  const [form, setForm] = useState({ subjectRole: "seller", category: "ไม่ส่งสินค้า / ไม่ชำระเงิน", subjectType: "bank_account", subjectValue: "", description: "", lossAmount: "", occurredOn: "" });
-  const [file, setFile] = useState<File | null>(null);
+  const [form, setForm] = useState({
+    subjectRole: "seller",
+    category: "ไม่ส่งสินค้า / ไม่ชำระเงิน",
+    subjectType: "bank_account",
+    subjectValue: "",
+    description: "",
+    lossAmount: "",
+    occurredOn: "",
+    platform: "",
+    orderNumber: "",
+    productName: "",
+    productDescription: "",
+    listingUrl: "",
+    contactChannel: "",
+    contactName: "",
+    paymentMethod: "",
+    bankName: "",
+    transferDate: "",
+    shippingCompany: "",
+    trackingNumber: "",
+    contactAttempts: "",
+    responseSummary: "",
+    policeReportNumber: "",
+    additionalNotes: "",
+  });
+  const [files, setFiles] = useState<File[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const set = (key: keyof typeof form, value: string) => setForm((current) => ({ ...current, [key]: value }));
+
+  const addFiles = (selected: FileList | null) => {
+    if (!selected) return;
+    const next = Array.from(selected);
+    const accepted: File[] = [];
+    for (const file of next) {
+      if (!["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(file.type)) {
+        toast.error("ไฟล์ " + file.name + " ไม่รองรับ");
+        continue;
+      }
+      if (file.size > 8 * 1024 * 1024) {
+        toast.error("ไฟล์ " + file.name + " มีขนาดเกิน 8 MB");
+        continue;
+      }
+      accepted.push(file);
+    }
+    setFiles((current) => [...current, ...accepted].slice(0, 6));
+  };
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!user) { onLogin(); return; }
+    if (files.length > 6) { toast.error("แนบหลักฐานได้ไม่เกิน 6 ไฟล์"); return; }
     setSubmitting(true);
     try {
       const result = await api<{ publicId: string; message: string }>("/api/reports", {
@@ -318,56 +362,119 @@ function ReportPage({ user, onLogin }: { user: User | null; onLogin: () => void 
           description: form.description,
           lossAmount: form.lossAmount ? Number(form.lossAmount) : null,
           occurredOn: form.occurredOn || null,
+          additionalDetails: {
+            platform: form.platform,
+            orderNumber: form.orderNumber,
+            productName: form.productName,
+            productDescription: form.productDescription,
+            listingUrl: form.listingUrl,
+            contactChannel: form.contactChannel,
+            contactName: form.contactName,
+            paymentMethod: form.paymentMethod,
+            bankName: form.bankName,
+            transferDate: form.transferDate,
+            shippingCompany: form.shippingCompany,
+            trackingNumber: form.trackingNumber,
+            contactAttempts: form.contactAttempts,
+            responseSummary: form.responseSummary,
+            policeReportNumber: form.policeReportNumber,
+            additionalNotes: form.additionalNotes,
+          },
         }),
       });
-      if (file) {
-        const data = new FormData(); data.append("file", file);
-        await api(`/api/reports/${result.publicId}/evidence`, { method: "POST", body: data });
+      let uploaded = 0;
+      for (const file of files) {
+        const data = new FormData();
+        data.append("file", file);
+        await api("/api/reports/" + result.publicId + "/evidence", { method: "POST", body: data });
+        uploaded += 1;
       }
-      toast.success(`ส่งรายงาน ${result.publicId} สำเร็จ`);
-      setForm({ subjectRole: "seller", category: "ไม่ส่งสินค้า / ไม่ชำระเงิน", subjectType: "bank_account", subjectValue: "", description: "", lossAmount: "", occurredOn: "" });
-      setFile(null);
-    } catch (error) { toast.error(error instanceof Error ? error.message : "ส่งรายงานไม่สำเร็จ"); }
-    finally { setSubmitting(false); }
+      toast.success("ส่งรายงาน " + result.publicId + " พร้อมหลักฐาน " + uploaded + " ไฟล์แล้ว");
+      setForm({
+        subjectRole: "seller", category: "ไม่ส่งสินค้า / ไม่ชำระเงิน", subjectType: "bank_account",
+        subjectValue: "", description: "", lossAmount: "", occurredOn: "", platform: "", orderNumber: "",
+        productName: "", productDescription: "", listingUrl: "", contactChannel: "", contactName: "",
+        paymentMethod: "", bankName: "", transferDate: "", shippingCompany: "", trackingNumber: "",
+        contactAttempts: "", responseSummary: "", policeReportNumber: "", additionalNotes: "",
+      });
+      setFiles([]);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "ส่งรายงานไม่สำเร็จ");
+    } finally {
+      setSubmitting(false);
+    }
   };
+
   if (!user) return <div className="page-stack"><PageTitle eyebrow="SUBMIT A REPORT" title="รายงานเหตุการณ์" detail="ช่วยให้ชุมชนซื้อขายออนไลน์มีข้อมูลประกอบการตัดสินใจ" /><LoginGate onLogin={onLogin} title="เข้าสู่ระบบก่อนส่งรายงาน" detail="ใช้บัญชี Google เพื่อส่งรายงาน แนบหลักฐาน และติดตามผลการตรวจสอบ" /></div>;
+
   return (
     <div className="page-stack">
-      <PageTitle eyebrow="SUBMIT A REPORT" title="รายงานเหตุการณ์" detail="กรอกรายละเอียดตามข้อเท็จจริงและแนบหลักฐานที่เกี่ยวข้อง" />
-      <div className="form-layout">
-        <form className="panel form-panel" onSubmit={submit}>
-          <div className="form-section-title"><span className="form-step">01</span><div><strong>ประเภทผู้ถูกรายงาน</strong><p>เลือกบุคคลหรือฝ่ายที่เกี่ยวข้องกับเหตุการณ์</p></div></div>
+      <PageTitle eyebrow="SUBMIT A REPORT" title="รายงานเหตุการณ์" detail="กรอกรายละเอียดตามข้อเท็จจริงเพื่อช่วยให้ทีมงานตรวจสอบได้ครบถ้วน" />
+      <div className="form-layout report-form-layout">
+        <form className="panel form-panel report-form" onSubmit={submit}>
+          <div className="form-section-title"><span className="form-step">01</span><div><strong>ฝ่ายที่เกี่ยวข้อง</strong><p>ระบุว่ารายงานนี้เกี่ยวกับผู้ซื้อหรือผู้ขาย</p></div></div>
           <div className="choice-grid">
-            <button type="button" onClick={() => set("subjectRole", "seller")} className={`choice-card ${form.subjectRole === "seller" ? "selected" : ""}`}><Icon icon={faUsers} /><strong>ผู้ขาย</strong><span>ร้านค้า / ผู้จำหน่ายสินค้า</span></button>
-            <button type="button" onClick={() => set("subjectRole", "buyer")} className={`choice-card ${form.subjectRole === "buyer" ? "selected" : ""}`}><Icon icon={faUserCheck} /><strong>ผู้ซื้อ</strong><span>ลูกค้า / ผู้สั่งซื้อสินค้า</span></button>
+            <button type="button" onClick={() => set("subjectRole", "seller")} className={"choice-card " + (form.subjectRole === "seller" ? "selected" : "")}><Icon icon={faUsers} /><strong>ผู้ขาย</strong><span>ร้านค้า / ผู้จำหน่ายสินค้า</span></button>
+            <button type="button" onClick={() => set("subjectRole", "buyer")} className={"choice-card " + (form.subjectRole === "buyer" ? "selected" : "")}><Icon icon={faUserCheck} /><strong>ผู้ซื้อ</strong><span>ลูกค้า / ผู้สั่งซื้อสินค้า</span></button>
           </div>
-          <div className="form-section-title"><span className="form-step">02</span><div><strong>ข้อมูลที่ต้องการให้ตรวจสอบ</strong><p>กรอกข้อมูลที่เกี่ยวข้องอย่างน้อยหนึ่งรายการ</p></div></div>
+
+          <div className="form-section-title"><span className="form-step">02</span><div><strong>ข้อมูลที่ต้องการให้ตรวจสอบ</strong><p>เลือกข้อมูลหลักที่ใช้ระบุตัวตนเป้าหมาย</p></div></div>
           <div className="field-grid">
             <label className="field"><span>ประเภทข้อมูล <b>*</b></span><select value={form.subjectType} onChange={(event) => set("subjectType", event.target.value)}><option value="bank_account">เลขบัญชีธนาคาร</option><option value="phone">เบอร์โทรศัพท์</option><option value="promptpay">หมายเลขพร้อมเพย์</option><option value="seller_name">ชื่อบุคคล / ชื่อร้านค้า</option><option value="social_url">Facebook / Instagram / TikTok URL</option><option value="website">เว็บไซต์</option><option value="other">อื่น ๆ</option></select></label>
-            <label className="field"><span>ข้อมูลสำหรับตรวจสอบ <b>*</b></span><input value={form.subjectValue} onChange={(event) => set("subjectValue", event.target.value)} required minLength={3} maxLength={180} placeholder="ระบุข้อมูลที่ต้องการรายงาน" /></label>
-            <label className="field full"><span>ลักษณะเหตุการณ์ <b>*</b></span><select value={form.category} onChange={(event) => set("category", event.target.value)}><option>ไม่ส่งสินค้า / ไม่ชำระเงิน</option><option>ส่งสินค้าไม่ตรงปก</option><option>สินค้าปลอม / ไม่ตรงรายละเอียด</option><option>ปลอมสลิป / แจ้งโอนเท็จ</option><option>เรียกเก็บเงินเพิ่ม / หลอกโอนซ้ำ</option><option>ปิดร้าน / ติดต่อไม่ได้</option><option>ข่มขู่ / กลั่นแกล้ง</option><option>อื่น ๆ</option></select></label>
+            <label className="field"><span>ข้อมูลสำหรับตรวจสอบ <b>*</b></span><input value={form.subjectValue} onChange={(event) => set("subjectValue", event.target.value)} required minLength={3} maxLength={180} placeholder="เลขบัญชี เบอร์โทร หรือชื่อร้านค้า" /></label>
+            <label className="field full"><span>ลักษณะเหตุการณ์ <b>*</b></span><select value={form.category} onChange={(event) => set("category", event.target.value)}><option>ไม่ส่งสินค้า / ไม่ชำระเงิน</option><option>ส่งสินค้าไม่ตรงปก</option><option>สินค้าปลอม / ไม่ตรงรายละเอียด</option><option>ปลอมสลิป / แจ้งโอนเท็จ</option><option>เรียกเก็บเงินเพิ่ม / หลอกโอนซ้ำ</option><option>ปิดร้าน / ติดต่อไม่ได้</option><option>ข่มขู่ / กลั่นแกล้ง</option><option>แอบอ้างตัวตน / ใช้บัญชีผู้อื่น</option><option>หลอกให้ลงทุน / รับสมัครงาน</option><option>อื่น ๆ</option></select></label>
           </div>
-          <div className="form-section-title"><span className="form-step">03</span><div><strong>รายละเอียดเหตุการณ์</strong><p>ระบุลำดับเหตุการณ์ให้ชัดเจน หลีกเลี่ยงการใส่ข้อมูลส่วนตัวของบุคคลอื่น</p></div></div>
-          <label className="field"><span>รายละเอียด <b>*</b></span><textarea rows={6} value={form.description} onChange={(event) => set("description", event.target.value)} minLength={30} maxLength={5000} required placeholder="อธิบายสิ่งที่เกิดขึ้น วันที่ติดต่อ การชำระเงิน และผลกระทบที่เกิดขึ้น (อย่างน้อย 30 ตัวอักษร)" /><small className="field-hint">{form.description.length}/5,000 ตัวอักษร · ข้อมูลส่วนนี้จะถูกเก็บเป็นความลับระหว่างการตรวจสอบ</small></label>
-          <div className="field-grid compact-grid">
+
+          <div className="form-section-title"><span className="form-step">03</span><div><strong>รายละเอียดธุรกรรม</strong><p>ข้อมูลประกอบช่วยให้ทีมงานเชื่อมโยงเหตุการณ์และหลักฐานได้ง่ายขึ้น</p></div></div>
+          <div className="field-grid">
+            <label className="field"><span>แพลตฟอร์มที่เกิดเหตุ</span><select value={form.platform} onChange={(event) => set("platform", event.target.value)}><option value="">ไม่ได้ระบุ</option><option>Facebook</option><option>LINE</option><option>Instagram</option><option>TikTok</option><option>Shopee</option><option>Lazada</option><option>เว็บไซต์ร้านค้า</option><option>Marketplace อื่น ๆ</option><option>นอกแพลตฟอร์ม</option></select></label>
+            <label className="field"><span>เลขคำสั่งซื้อ / เลขอ้างอิง</span><input value={form.orderNumber} onChange={(event) => set("orderNumber", event.target.value)} maxLength={120} placeholder="ถ้ามี" /></label>
+            <label className="field"><span>ชื่อสินค้า / บริการ</span><input value={form.productName} onChange={(event) => set("productName", event.target.value)} maxLength={180} placeholder="ชื่อสินค้าหรือบริการ" /></label>
+            <label className="field"><span>ลิงก์ประกาศขาย / โปรไฟล์</span><input type="url" value={form.listingUrl} onChange={(event) => set("listingUrl", event.target.value)} maxLength={500} placeholder="https://..." /></label>
+            <label className="field"><span>ช่องทางติดต่อ</span><input value={form.contactChannel} onChange={(event) => set("contactChannel", event.target.value)} maxLength={100} placeholder="เช่น LINE ID / Facebook" /></label>
+            <label className="field"><span>ชื่อที่ใช้ติดต่อ (ถ้าทราบ)</span><input value={form.contactName} onChange={(event) => set("contactName", event.target.value)} maxLength={120} /></label>
+            <label className="field full"><span>รายละเอียดสินค้า / ข้อตกลง</span><textarea rows={3} value={form.productDescription} onChange={(event) => set("productDescription", event.target.value)} maxLength={1200} placeholder="รายละเอียดที่ตกลง ราคา เงื่อนไขการจัดส่ง หรือข้อความโฆษณาที่เกี่ยวข้อง" /></label>
+          </div>
+
+          <div className="form-section-title"><span className="form-step">04</span><div><strong>การชำระเงินและความเสียหาย</strong><p>ระบุเฉพาะข้อมูลที่เกี่ยวข้องและตรวจสอบได้</p></div></div>
+          <div className="field-grid">
+            <label className="field"><span>วิธีชำระเงิน</span><select value={form.paymentMethod} onChange={(event) => set("paymentMethod", event.target.value)}><option value="">ไม่ได้ระบุ</option><option>โอนผ่านธนาคาร</option><option>พร้อมเพย์</option><option>บัตรเครดิต / เดบิต</option><option>กระเป๋าเงินอิเล็กทรอนิกส์</option><option>เก็บเงินปลายทาง</option><option>เงินสด</option><option>อื่น ๆ</option></select></label>
+            <label className="field"><span>ธนาคาร / ผู้ให้บริการ (ถ้ามี)</span><input value={form.bankName} onChange={(event) => set("bankName", event.target.value)} maxLength={120} /></label>
             <label className="field"><span>มูลค่าความเสียหาย (บาท)</span><input type="number" min="0" max="100000000" value={form.lossAmount} onChange={(event) => set("lossAmount", event.target.value)} placeholder="เช่น 1500" /></label>
+            <label className="field"><span>วันที่โอน / ชำระเงิน</span><input type="date" value={form.transferDate} onChange={(event) => set("transferDate", event.target.value)} /></label>
             <label className="field"><span>วันที่เกิดเหตุ</span><input type="date" value={form.occurredOn} onChange={(event) => set("occurredOn", event.target.value)} /></label>
           </div>
-          <div className="form-section-title"><span className="form-step">04</span><div><strong>แนบหลักฐาน</strong><p>รองรับ JPG, PNG, WebP และ PDF ขนาดไม่เกิน 8 MB ต่อไฟล์</p></div></div>
-          <label className="upload-zone">
-            <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
+
+          <div className="form-section-title"><span className="form-step">05</span><div><strong>การจัดส่งและการติดตาม</strong><p>กรอกเมื่อเหตุการณ์เกี่ยวข้องกับการส่งสินค้า</p></div></div>
+          <div className="field-grid">
+            <label className="field"><span>บริษัทขนส่ง</span><input value={form.shippingCompany} onChange={(event) => set("shippingCompany", event.target.value)} maxLength={100} placeholder="เช่น ไปรษณีย์ไทย / Kerry" /></label>
+            <label className="field"><span>เลขพัสดุ</span><input value={form.trackingNumber} onChange={(event) => set("trackingNumber", event.target.value)} maxLength={120} /></label>
+            <label className="field full"><span>ความพยายามในการติดต่อ</span><textarea rows={3} value={form.contactAttempts} onChange={(event) => set("contactAttempts", event.target.value)} maxLength={2000} placeholder="ติดต่อผ่านช่องทางใด เมื่อใด และได้รับการตอบกลับอย่างไร" /></label>
+            <label className="field full"><span>ผลที่เกิดขึ้น / คำตอบจากอีกฝ่าย</span><textarea rows={3} value={form.responseSummary} onChange={(event) => set("responseSummary", event.target.value)} maxLength={2000} /></label>
+          </div>
+
+          <div className="form-section-title"><span className="form-step">06</span><div><strong>หลักฐานและเอกสารประกอบ</strong><p>เพิ่มภาพหน้าจอ แชต สลิป เอกสาร หรือ PDF ได้สูงสุด 6 ไฟล์ (ไม่เกิน 8 MB ต่อไฟล์)</p></div></div>
+          <div className="upload-zone report-upload-zone">
+            <input type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => { addFiles(event.target.files); event.target.value = ""; }} />
             <span className="upload-icon"><Icon icon={faCloudArrowUp} /></span>
-            <strong>{file ? file.name : "เลือกไฟล์หลักฐาน"}</strong>
-            <small>{file ? `${(file.size / 1024 / 1024).toFixed(2)} MB` : "ลากไฟล์มาวางหรือคลิกเพื่อเลือกไฟล์"}</small>
-            {file && <button type="button" className="remove-file" onClick={(event) => { event.preventDefault(); setFile(null); }}>นำไฟล์ออก</button>}
-          </label>
-          <div className="consent-note"><Icon icon={faCircleInfo} /><span>การส่งรายงานไม่ได้ทำให้ข้อมูลถูกเผยแพร่ทันที ทีมงานจะตรวจสอบข้อเท็จจริงและปกปิดข้อมูลส่วนบุคคลก่อนพิจารณาเผยแพร่</span></div>
+            <strong>เลือกไฟล์หลักฐาน</strong>
+            <small>JPG, PNG, WebP หรือ PDF · รวมไม่เกิน 6 ไฟล์</small>
+          </div>
+          {files.length > 0 && <div className="report-file-list">{files.map((file, index) => <div className="report-file-row" key={file.name + file.size + index}><Icon icon={faFileLines}/><span>{file.name}<small>{(file.size / 1024 / 1024).toFixed(2)} MB</small></span><button type="button" className="icon-button" aria-label="นำไฟล์ออก" onClick={() => setFiles((current) => current.filter((_, i) => i !== index))}><Icon icon={faXmark}/></button></div>)}</div>}
+
+          <div className="form-section-title"><span className="form-step">07</span><div><strong>ข้อมูลเพิ่มเติม</strong><p>เลขบันทึกประจำวันหรือข้อมูลอื่นที่ช่วยยืนยันลำดับเหตุการณ์</p></div></div>
+          <div className="field-grid">
+            <label className="field"><span>เลขรับแจ้ง / เลขบันทึกประจำวัน</span><input value={form.policeReportNumber} onChange={(event) => set("policeReportNumber", event.target.value)} maxLength={100} /></label>
+            <label className="field"><span>ข้อมูลอื่น ๆ</span><input value={form.additionalNotes} onChange={(event) => set("additionalNotes", event.target.value)} maxLength={2000} /></label>
+            <label className="field full"><span>คำอธิบายเหตุการณ์โดยละเอียด <b>*</b></span><textarea rows={7} value={form.description} onChange={(event) => set("description", event.target.value)} minLength={30} maxLength={5000} required placeholder="เรียงลำดับเหตุการณ์ตั้งแต่เริ่มติดต่อ ตกลงซื้อขาย ชำระเงิน จนเกิดปัญหา (อย่างน้อย 30 ตัวอักษร)" /><small className="field-hint">{form.description.length}/5,000 ตัวอักษร · ข้อมูลนี้เป็นความลับระหว่างการตรวจสอบ</small></label>
+          </div>
+          <div className="consent-note"><Icon icon={faCircleInfo} /><span>รายงานจะไม่ถูกเผยแพร่ทันที ทีมงานตรวจสอบข้อเท็จจริงและปกปิดข้อมูลส่วนบุคคลก่อนพิจารณา การส่งรายงานโดยเจตนาให้ข้อมูลเท็จอาจสร้างความเสียหายแก่ผู้อื่น</span></div>
           <button className="button button-primary submit-button" type="submit" disabled={submitting}>{submitting ? <span className="spinner" /> : <Icon icon={faPaperPlane} />} ส่งรายงานเพื่อให้ตรวจสอบ</button>
         </form>
         <aside className="form-aside">
-          <div className="aside-card"><Icon icon={faShieldHalved} /><strong>หลักฐานของคุณเป็นส่วนตัว</strong><p>ไฟล์หลักฐานจะอยู่ในพื้นที่จัดเก็บแบบ private และเข้าถึงได้เฉพาะผู้มีสิทธิ์</p></div>
-          <div className="aside-card"><Icon icon={faScaleBalanced} /><strong>รายงานอย่างเป็นธรรม</strong><p>กรุณารายงานเฉพาะเหตุการณ์ที่เกิดขึ้นจริง และใช้ถ้อยคำตามข้อเท็จจริง</p></div>
-          <div className="aside-card"><Icon icon={faClock} /><strong>ขั้นตอนการตรวจสอบ</strong><p>หลังส่งรายงาน สถานะจะเป็น “รอตรวจสอบ” และสามารถติดตามได้ที่บัญชีของฉัน</p></div>
+          <div className="aside-card"><Icon icon={faShieldHalved} /><strong>หลักฐานของคุณเป็นส่วนตัว</strong><p>ไฟล์หลักฐานอยู่ในพื้นที่จัดเก็บแบบ private และแอดมินที่ได้รับสิทธิ์เท่านั้นจึงเปิดดูได้</p></div>
+          <div className="aside-card"><Icon icon={faScaleBalanced} /><strong>รายงานอย่างเป็นธรรม</strong><p>กรุณารายงานเฉพาะเหตุการณ์ที่เกิดขึ้นจริง แยกข้อเท็จจริงจากความเห็น และหลีกเลี่ยงการเผยแพร่ข้อมูลส่วนตัวที่ไม่จำเป็น</p></div>
+          <div className="aside-card"><Icon icon={faClock} /><strong>ขั้นตอนการตรวจสอบ</strong><p>หลังส่งรายงาน สถานะจะเป็น “รอตรวจสอบ” และคุณจะได้รับแจ้งเมื่อทีมงานพิจารณาแล้ว</p></div>
         </aside>
       </div>
     </div>
