@@ -653,52 +653,165 @@ function AdminPage({ user }: { user: User | null }) {
   const [publicSummary, setPublicSummary] = useState("");
   const [moderationNote, setModerationNote] = useState("");
   const [busy, setBusy] = useState(false);
+
   const load = useCallback(async () => {
     if (!user?.isAdmin) return;
     try {
-      const [s, r, a] = await Promise.all([
-        api<any>("/api/admin/summary"), api<{ reports: any[] }>("/api/admin/reports?status=pending"), api<{ appeals: any[] }>("/api/admin/appeals"),
+      const [summaryResult, reportsResult, appealsResult] = await Promise.all([
+        api<any>("/api/admin/summary"),
+        api<{ reports: any[] }>("/api/admin/reports?status=pending"),
+        api<{ appeals: any[] }>("/api/admin/appeals"),
       ]);
-      setSummary(s); setReports(r.reports); setAppeals(a.appeals);
-    } catch (error) { toast.error(error instanceof Error ? error.message : "ไม่สามารถโหลดข้อมูลผู้ดูแลได้"); }
+      setSummary(summaryResult);
+      setReports(reportsResult.reports);
+      setAppeals(appealsResult.appeals);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "ไม่สามารถโหลดข้อมูลผู้ดูแลได้");
+    }
   }, [user]);
   useEffect(() => { void load(); }, [load]);
-  if (!user) return <div className="page-stack"><PageTitle eyebrow="ADMIN CONSOLE" title="จัดการระบบ" /><div className="gate-card panel"><div className="gate-icon"><Icon icon={faLock} /></div><h2>เข้าสู่ระบบก่อนใช้งาน</h2><p>ส่วนผู้ดูแลต้องใช้บัญชี Google ที่ได้รับสิทธิ์</p></div></div>;
-  if (!user.isAdmin) return <div className="page-stack"><PageTitle eyebrow="ADMIN CONSOLE" title="จัดการระบบ" /><EmptyState icon={faLock} title="ไม่มีสิทธิ์เข้าถึง" detail="บัญชีนี้ไม่ได้รับอนุญาตให้ใช้งานระบบผู้ดูแล" /></div>;
+
+  if (!user) return <div className="page-stack"><PageTitle eyebrow="ADMIN CONSOLE" title="จัดการระบบ"/><EmptyState icon={faLock} title="เข้าสู่ระบบก่อนใช้งาน" detail="ส่วนผู้ดูแลต้องใช้บัญชี Google ที่ได้รับสิทธิ์"/></div>;
+  if (!user.isAdmin) return <div className="page-stack"><PageTitle eyebrow="ADMIN CONSOLE" title="จัดการระบบ"/><EmptyState icon={faLock} title="ไม่มีสิทธิ์เข้าถึง" detail="บัญชีนี้ไม่ได้รับอนุญาตให้ใช้งานระบบผู้ดูแล"/></div>;
+
   const review = async (status: "published" | "rejected") => {
     if (!reviewItem) return;
     setBusy(true);
     try {
-      await api(`/api/admin/reports/${reviewItem.id}`, { method: "PATCH", body: JSON.stringify({ status, publicSummary, moderationNote }) });
-      toast.success(status === "published" ? "เผยแพร่รายงานแล้ว" : "ปฏิเสธรายงานแล้ว"); setReviewItem(null); setPublicSummary(""); setModerationNote(""); void load();
-    } catch (error) { toast.error(error instanceof Error ? error.message : "บันทึกผลการตรวจสอบไม่สำเร็จ"); }
-    finally { setBusy(false); }
+      await api("/api/admin/reports/" + reviewItem.id, {
+        method: "PATCH",
+        body: JSON.stringify({ status, publicSummary, moderationNote }),
+      });
+      toast.success(status === "published" ? "อนุมัติและเผยแพร่รายงานแล้ว พร้อมแจ้งเจ้าของรายงาน" : "ปฏิเสธรายงานแล้ว พร้อมแจ้งเจ้าของรายงาน");
+      setReviewItem(null);
+      setPublicSummary("");
+      setModerationNote("");
+      await load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "บันทึกผลการตรวจสอบไม่สำเร็จ");
+    } finally {
+      setBusy(false);
+    }
   };
+
   const reviewAppeal = async (id: string, status: string) => {
-    try { await api(`/api/admin/appeals/${id}`, { method: "PATCH", body: JSON.stringify({ status }) }); toast.success("อัปเดตผลอุทธรณ์แล้ว"); void load(); }
-    catch (error) { toast.error(error instanceof Error ? error.message : "อัปเดตไม่สำเร็จ"); }
+    try {
+      await api("/api/admin/appeals/" + id, { method: "PATCH", body: JSON.stringify({ status }) });
+      toast.success("อัปเดตผลอุทธรณ์แล้ว พร้อมส่งการแจ้งเตือน");
+      await load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "อัปเดตไม่สำเร็จ");
+    }
   };
+
+  const detailLabels: Record<string, string> = {
+    platform: "แพลตฟอร์ม", orderNumber: "เลขคำสั่งซื้อ", productName: "สินค้า / บริการ",
+    productDescription: "รายละเอียดสินค้า", listingUrl: "ลิงก์ประกาศ", contactChannel: "ช่องทางติดต่อ",
+    contactName: "ชื่อที่ใช้ติดต่อ", paymentMethod: "วิธีชำระเงิน", bankName: "ธนาคาร / ผู้ให้บริการ",
+    transferDate: "วันที่โอน", shippingCompany: "บริษัทขนส่ง", trackingNumber: "เลขพัสดุ",
+    contactAttempts: "ความพยายามในการติดต่อ", responseSummary: "คำตอบจากอีกฝ่าย",
+    policeReportNumber: "เลขบันทึกประจำวัน", additionalNotes: "ข้อมูลอื่น",
+  };
+
+  const detailFields = reviewItem?.additionalDetails && typeof reviewItem.additionalDetails === "object"
+    ? Object.entries(reviewItem.additionalDetails as Record<string, unknown>).filter(([, value]) => value !== null && value !== undefined && String(value).trim() !== "")
+    : [];
+
   return (
     <div className="page-stack">
-      <PageTitle eyebrow="ADMIN CONSOLE" title="จัดการระบบ" detail="ตรวจสอบรายงาน อุทธรณ์ และติดตามการดำเนินงานของทีม" action={<span className="admin-secure"><Icon icon={faLock} /> ADMIN ACCESS</span>} />
-      <div className="admin-stat-grid"><StatCard icon={faClock} label="รายงานรอตรวจสอบ" value={summary?.pendingReports} tone="amber" /><StatCard icon={faScaleBalanced} label="อุทธรณ์ที่รอพิจารณา" value={summary?.pendingAppeals} tone="violet" /><StatCard icon={faCircleCheck} label="รายงานที่เผยแพร่" value={summary?.publishedReports} tone="green" /><StatCard icon={faUsers} label="สมาชิกทั้งหมด" value={summary?.members} tone="blue" /></div>
-      <div className="admin-tabs"><button className={tab === "reports" ? "active" : ""} onClick={() => setTab("reports")}>รายงานที่รอตรวจสอบ <span>{reports.length}</span></button><button className={tab === "appeals" ? "active" : ""} onClick={() => setTab("appeals")}>คำอุทธรณ์ <span>{appeals.length}</span></button><button className={tab === "api" ? "active" : ""} onClick={() => setTab("api")}>คำร้อง API</button></div>
-      {tab === "api" ? <ApiAdminQueue /> : tab === "reports" ? (
-        <div className="admin-queue">{reports.length ? reports.map((item) => <div className="panel queue-card" key={item.id}><div className="queue-top"><span className="report-id">{item.publicId}</span><StatusPill status="pending" /></div><h3>{item.subjectRole === "seller" ? "รายงานผู้ขาย" : "รายงานผู้ซื้อ"} · {item.category}</h3><div className="queue-meta"><span>ข้อมูล: {item.subjectValue}</span><span>ผู้รายงาน: {item.reporterEmail}</span><span>หลักฐาน: {item.evidenceCount} ไฟล์</span></div><p className="queue-description">{item.description}</p><button className="button button-primary button-small" onClick={() => { setReviewItem(item); setPublicSummary(""); setModerationNote(""); }}>ตรวจสอบรายงาน <Icon icon={faArrowRight} /></button></div>) : <EmptyState title="ไม่มีรายงานที่รอตรวจสอบ" detail="รายงานใหม่จะแสดงที่นี่เมื่อสมาชิกส่งเข้าระบบ" />}</div>
-      ) : (
-        <div className="admin-queue">{appeals.length ? appeals.map((item) => <div className="panel queue-card" key={item.id}><div className="queue-top"><span className="report-id">{item.publicId}</span><StatusPill status={item.status} /></div><h3>อุทธรณ์รายงาน {item.reportPublicId}</h3><p className="queue-description">{item.explanation}</p><div className="queue-meta"><span>ผู้ยื่น: {item.appellantEmail}</span><span>{new Date(item.createdAt).toLocaleString("th-TH")}</span></div><div className="queue-actions"><button className="button button-primary button-small" onClick={() => void reviewAppeal(item.id, "accepted")}>รับอุทธรณ์ / นำรายงานออก</button><button className="button button-outline button-small" onClick={() => void reviewAppeal(item.id, "rejected")}>ปฏิเสธอุทธรณ์</button><button className="button button-quiet button-small" onClick={() => void reviewAppeal(item.id, "need_more_info")}>ขอข้อมูลเพิ่ม</button></div></div>) : <EmptyState title="ไม่มีคำอุทธรณ์ที่รอพิจารณา" />}</div>
-      )}
+      <PageTitle eyebrow="ADMIN CONSOLE" title="จัดการระบบ" detail="ตรวจสอบรายงาน อุทธรณ์ คำร้อง API และสื่อสารกับสมาชิก" action={<span className="admin-secure"><Icon icon={faLock}/> ADMIN ACCESS</span>}/>
+      <div className="admin-stat-grid">
+        <StatCard icon={faClock} label="รายงานรอตรวจสอบ" value={summary?.pendingReports} tone="amber"/>
+        <StatCard icon={faScaleBalanced} label="อุทธรณ์ที่รอพิจารณา" value={summary?.pendingAppeals} tone="violet"/>
+        <StatCard icon={faCircleCheck} label="รายงานที่เผยแพร่" value={summary?.publishedReports} tone="green"/>
+        <StatCard icon={faUsers} label="สมาชิกทั้งหมด" value={summary?.members} tone="blue"/>
+      </div>
+      <div className="admin-tabs admin-tabs-wrap">
+        <button className={tab === "reports" ? "active" : ""} onClick={() => setTab("reports")}>รายงาน <span>{reports.length}</span></button>
+        <button className={tab === "appeals" ? "active" : ""} onClick={() => setTab("appeals")}>คำอุทธรณ์ <span>{appeals.length}</span></button>
+        <button className={tab === "api" ? "active" : ""} onClick={() => setTab("api")}>คำร้อง API</button>
+        <button className={tab === "articles" ? "active" : ""} onClick={() => setTab("articles")}>ข่าวสาร / ความรู้</button>
+        <button className={tab === "announcements" ? "active" : ""} onClick={() => setTab("announcements")}>ประกาศหน้าแรก</button>
+        <button className={tab === "notifications" ? "active" : ""} onClick={() => setTab("notifications")}>แจ้งเตือน</button>
+      </div>
+
+      {tab === "api" ? <ApiAdminQueue/>
+        : tab === "articles" ? <AdminContentManager mode="articles"/>
+        : tab === "announcements" ? <AdminContentManager mode="announcements"/>
+        : tab === "notifications" ? <AdminContentManager mode="notifications"/>
+        : tab === "reports" ? (
+          <div className="admin-queue">
+            {reports.length ? reports.map((item) => <div className="panel queue-card" key={item.id}>
+              <div className="queue-top"><span className="report-id">{item.publicId}</span><StatusPill status="pending"/></div>
+              <h3>{item.subjectRole === "seller" ? "รายงานผู้ขาย" : "รายงานผู้ซื้อ"} · {item.category}</h3>
+              <div className="queue-meta"><span>ข้อมูล: {item.subjectValue}</span><span>ผู้รายงาน: {item.reporterEmail}</span><span>หลักฐาน: {item.evidenceCount} ไฟล์</span></div>
+              <p className="queue-description">{item.description}</p>
+              <button className="button button-primary button-small" onClick={() => { setReviewItem(item); setPublicSummary(""); setModerationNote(""); }}>ตรวจสอบรายงาน <Icon icon={faArrowRight}/></button>
+            </div>) : <EmptyState title="ไม่มีรายงานที่รอตรวจสอบ" detail="รายงานใหม่จะแสดงที่นี่เมื่อสมาชิกส่งเข้าระบบ"/>}
+          </div>
+        ) : (
+          <div className="admin-queue">
+            {appeals.length ? appeals.map((item) => <div className="panel queue-card" key={item.id}>
+              <div className="queue-top"><span className="report-id">{item.publicId}</span><StatusPill status={item.status}/></div>
+              <h3>อุทธรณ์รายงาน {item.reportPublicId}</h3>
+              <p className="queue-description">{item.explanation}</p>
+              <div className="queue-meta"><span>ผู้ยื่น: {item.appellantEmail}</span><span>{new Date(item.createdAt).toLocaleString("th-TH")}</span></div>
+              <div className="queue-actions">
+                <button className="button button-primary button-small" onClick={() => void reviewAppeal(item.id, "accepted")}>รับอุทธรณ์ / นำรายงานออก</button>
+                <button className="button button-outline button-small" onClick={() => void reviewAppeal(item.id, "rejected")}>ปฏิเสธอุทธรณ์</button>
+                <button className="button button-quiet button-small" onClick={() => void reviewAppeal(item.id, "need_more_info")}>ขอข้อมูลเพิ่ม</button>
+              </div>
+            </div>) : <EmptyState title="ไม่มีคำอุทธรณ์ที่รอพิจารณา"/>}
+          </div>
+        )}
+
       <Dialog.Root open={Boolean(reviewItem)} onOpenChange={(open) => !open && setReviewItem(null)}>
-        <Dialog.Portal><Dialog.Overlay className="dialog-overlay" /><Dialog.Content className="dialog-content review-dialog"><Dialog.Close className="dialog-close" aria-label="ปิด"><Icon icon={faXmark} /></Dialog.Close><Dialog.Title className="dialog-title">ตรวจสอบรายงาน {reviewItem?.publicId}</Dialog.Title><Dialog.Description className="dialog-description">ตรวจสอบข้อเท็จจริงและหลักฐานก่อนพิจารณาเผยแพร่</Dialog.Description>
-          {reviewItem && <div className="review-detail"><div><b>ข้อมูลเป้าหมาย:</b> {reviewItem.subjectValue}</div><div><b>หมวดหมู่:</b> {reviewItem.category}</div><div><b>รายละเอียดส่วนตัว:</b><p>{reviewItem.description}</p></div><div><b>ผู้รายงาน:</b> {reviewItem.reporterEmail}</div><div><b>หลักฐาน:</b> {reviewItem.evidenceCount} ไฟล์ <small>ไฟล์จริงต้องเรียกดูผ่าน API ที่มีสิทธิ์ Admin เท่านั้น</small></div></div>}
-          <label className="field"><span>สรุปสาธารณะ (ต้องกรอกก่อนเผยแพร่)</span><textarea rows={4} value={publicSummary} onChange={(event) => setPublicSummary(event.target.value)} placeholder="สรุปเฉพาะข้อเท็จจริงที่ผ่านการตรวจสอบ และลบข้อมูลส่วนบุคคลออกแล้ว" /></label>
-          <label className="field"><span>บันทึกภายใน (ไม่แสดงต่อสาธารณะ)</span><textarea rows={2} value={moderationNote} onChange={(event) => setModerationNote(event.target.value)} placeholder="หมายเหตุสำหรับทีมงาน" /></label>
-          <div className="dialog-actions"><button className="button button-outline" onClick={() => void review("rejected")} disabled={busy}>ปฏิเสธรายงาน</button><button className="button button-primary" onClick={() => void review("published")} disabled={busy || publicSummary.trim().length < 20}>{busy ? <span className="spinner" /> : <Icon icon={faCheck} />} อนุมัติและเผยแพร่</button></div>
-        </Dialog.Content></Dialog.Portal>
+        <Dialog.Portal>
+          <Dialog.Overlay className="dialog-overlay"/>
+          <Dialog.Content className="dialog-content review-dialog">
+            <Dialog.Close className="dialog-close" aria-label="ปิด"><Icon icon={faXmark}/></Dialog.Close>
+            <Dialog.Title className="dialog-title">ตรวจสอบรายงาน {reviewItem?.publicId}</Dialog.Title>
+            <Dialog.Description className="dialog-description">ตรวจสอบรายละเอียดและไฟล์หลักฐานก่อนพิจารณาเผยแพร่</Dialog.Description>
+            {reviewItem && <div className="review-detail">
+              <div><b>ข้อมูลเป้าหมาย:</b> {reviewItem.subjectValue}</div>
+              <div><b>หมวดหมู่:</b> {reviewItem.category}</div>
+              <div><b>คำอธิบาย:</b><p>{reviewItem.description}</p></div>
+              <div><b>ผู้รายงาน:</b> {reviewItem.reporterEmail}</div>
+              <div><b>มูลค่าความเสียหาย:</b> {reviewItem.lossAmount ? Number(reviewItem.lossAmount).toLocaleString("th-TH") + " บาท" : "ไม่ได้ระบุ"}</div>
+              <div><b>วันที่เกิดเหตุ:</b> {reviewItem.occurredOn || "ไม่ได้ระบุ"}</div>
+              {detailFields.length > 0 && <div className="admin-report-extra"><b>ข้อมูลเพิ่มเติม</b><div className="admin-report-extra-grid">{detailFields.map(([key,value]) => <div key={key}><small>{detailLabels[key] || key}</small><strong>{String(value)}</strong></div>)}</div></div>}
+              <div className="admin-evidence-section">
+                <b>หลักฐานที่แนบ ({reviewItem.evidence?.length ?? reviewItem.evidenceCount ?? 0} ไฟล์)</b>
+                <div className="admin-evidence-grid">
+                  {(reviewItem.evidence ?? []).map((evidence: any) => {
+                    const fileUrl = apiUrl("/api/admin/evidence/" + evidence.id);
+                    const isImage = typeof evidence.contentType === "string" && evidence.contentType.startsWith("image/");
+                    const isPdf = evidence.contentType === "application/pdf";
+                    return <article className="admin-evidence-card" key={evidence.id}>
+                      {isImage ? <a href={fileUrl} target="_blank" rel="noreferrer" className="admin-evidence-preview-link"><img src={fileUrl} alt={evidence.originalName} crossOrigin="use-credentials"/></a>
+                        : isPdf ? <iframe title={evidence.originalName} src={fileUrl} className="admin-evidence-pdf"/>
+                        : <div className="admin-evidence-file-icon"><Icon icon={faFileLines}/></div>}
+                      <div className="admin-evidence-meta"><strong>{evidence.originalName}</strong><small>{(Number(evidence.byteSize || 0) / 1024 / 1024).toFixed(2)} MB</small><a href={fileUrl} target="_blank" rel="noreferrer">{isPdf || isImage ? "เปิดไฟล์" : "ดาวน์โหลดไฟล์"} <Icon icon={faArrowRight}/></a></div>
+                    </article>;
+                  })}
+                </div>
+                {(!reviewItem.evidence || reviewItem.evidence.length === 0) && <span className="muted-text">ไม่มีไฟล์หลักฐานแนบ</span>}
+              </div>
+              <small>การเปิดดูหลักฐานถูกจำกัดสิทธิ์แอดมินและบันทึกในประวัติการตรวจสอบ</small>
+            </div>}
+            <label className="field"><span>สรุปสาธารณะ (ต้องกรอกก่อนเผยแพร่)</span><textarea rows={4} value={publicSummary} onChange={(event) => setPublicSummary(event.target.value)} placeholder="สรุปเฉพาะข้อเท็จจริงที่ผ่านการตรวจข้อมูลส่วนบุคคลแล้ว"/></label>
+            <label className="field"><span>บันทึกภายใน (ไม่แสดงต่อสาธารณะ)</span><textarea rows={2} value={moderationNote} onChange={(event) => setModerationNote(event.target.value)} placeholder="หมายเหตุสำหรับทีมงาน"/></label>
+            <div className="dialog-actions">
+              <button className="button button-outline" onClick={() => void review("rejected")} disabled={busy}>ปฏิเสธรายงาน</button>
+              <button className="button button-primary" onClick={() => void review("published")} disabled={busy || publicSummary.trim().length < 20}>{busy ? <span className="spinner"/> : <Icon icon={faCheck}/>} อนุมัติและเผยแพร่</button>
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
       </Dialog.Root>
     </div>
   );
 }
+
 
 function App() {
   return <BrowserRouter basename={import.meta.env.BASE_URL}><Shell /></BrowserRouter>;
