@@ -7,7 +7,13 @@ self.addEventListener("push", (event) => {
   const scope = self.registration.scope;
   const target = (() => {
     try {
-      const url = new URL(typeof payload.url === "string" ? payload.url : scope, scope);
+      const requested = typeof payload.url === "string" ? payload.url : scope;
+      const scopeUrl = new URL(scope);
+      const basePath = scopeUrl.pathname.endsWith("/") ? scopeUrl.pathname : scopeUrl.pathname + "/";
+      const normalized = requested.startsWith("/") && basePath !== "/" && !requested.startsWith(basePath)
+        ? basePath + requested.replace(/^\\/+/, "")
+        : requested;
+      const url = new URL(normalized, scopeUrl);
       return url.origin === self.location.origin ? url.href : scope;
     } catch { return scope; }
   })();
