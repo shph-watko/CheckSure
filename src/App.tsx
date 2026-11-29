@@ -181,7 +181,7 @@ function Shell() {
         <NavLink to="/check" className={({ isActive }) => `bottom-nav-item ${isActive ? "active" : ""}`}><Icon icon={faMagnifyingGlass} /><span>ตรวจสอบ</span></NavLink>
         <NavLink to="/report" className={({ isActive }) => `bottom-nav-item bottom-nav-action ${isActive ? "active" : ""}`}><Icon icon={faPenToSquare} /><span>รายงาน</span></NavLink>
         <NavLink to="/database" className={({ isActive }) => `bottom-nav-item ${isActive ? "active" : ""}`}><Icon icon={faDatabase} /><span>ฐานข้อมูล</span></NavLink>
-        <NavLink to="/api-access" className={({ isActive }) => `bottom-nav-item ${isActive ? "active" : ""}`}><Icon icon={faCode} /><span>API</span></NavLink>
+        <NavLink to="/api-access" className={({ isActive }) => `bottom-nav-item ${isActive ? "active" : ""}`}><Icon icon={faCode} /><span>ขอใช้ API</span></NavLink>
       </nav>
       <GoogleLoginDialog open={loginOpen} onOpenChange={setLoginOpen} />
       <Toaster position="top-right" richColors closeButton duration={3500} />
