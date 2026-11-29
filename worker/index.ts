@@ -1303,6 +1303,63 @@ app.get("/api/admin/users", async (c) => {
   return c.json({ users: rows.results ?? [] });
 });
 
+app.get("/api/admin/push/status", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return jsonError(c, "ไม่มีสิทธิ์ใช้งานส่วนผู้ดูแล", 403);
+  const [subscriptions, pending, sent, failed] = await Promise.all([
+    c.env.DB.prepare("SELECT COUNT(*) AS count FROM push_subscriptions").first<{ count: number }>(),
+    c.env.DB.prepare("SELECT COUNT(*) AS count FROM notification_push_queue WHERE status = 'pending'").first<{ count: number }>(),
+    c.env.DB.prepare("SELECT COUNT(*) AS count FROM notification_push_queue WHERE status = 'sent'").first<{ count: number }>(),
+    c.env.DB.prepare("SELECT COUNT(*) AS count FROM notification_push_queue WHERE status = 'failed'").first<{ count: number }>(),
+  ]);
+  return c.json({
+    vapidConfigured: Boolean(c.env.VAPID_SUBJECT && c.env.VAPID_PUBLIC_KEY && c.env.VAPID_PRIVATE_KEY),
+    subscribedDevices: Number(subscriptions?.count ?? 0),
+    pending: Number(pending?.count ?? 0),
+    sent: Number(sent?.count ?? 0),
+    failed: Number(failed?.count ?? 0),
+  });
+});
+
+app.post("/api/admin/notifications/:id/retry", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return jsonError(c, "ไม่มีสิทธิ์ใช้งานส่วนผู้ดูแล", 403);
+  const id = c.req.param("id");
+  const notification = await c.env.DB.prepare(
+    "SELECT id FROM notifications WHERE id = ? AND status = 'sent'",
+  ).bind(id).first<{ id: string }>();
+  if (!notification) return jsonError(c, "ไม่พบการแจ้งเตือน", 404);
+
+  await c.env.DB.prepare(
+    "UPDATE notification_push_queue SET status = 'pending', attempts = 0, last_error = NULL, sent_at = NULL WHERE notification_id = ? AND status = 'failed'",
+  ).bind(id).run();
+  await c.env.DB.prepare(
+    `INSERT OR IGNORE INTO notification_push_queue (id, notification_id, subscription_id)
+     SELECT ? || ':' || ps.id, ?, ps.id
+     FROM push_subscriptions ps
+     JOIN notification_recipients nr ON nr.user_id = ps.user_id
+     WHERE nr.notification_id = ?`,
+  ).bind(id, id, id).run();
+  const stats = await c.env.DB.prepare(
+    `SELECT
+      (SELECT COUNT(*) FROM notification_push_queue WHERE notification_id = ? AND status = 'pending') AS pending,
+      (SELECT COUNT(*) FROM notification_push_queue WHERE notification_id = ? AND status = 'failed') AS failed`,
+  ).bind(id, id).first<{ pending: number; failed: number }>();
+  if (Number(stats?.pending ?? 0) > 0) c.executionCtx.waitUntil(processPushQueue(c.env));
+  await writeAudit(c.env, admin.id, "notification_push_retried", "notification", id, {
+    pending: Number(stats?.pending ?? 0),
+    failed: Number(stats?.failed ?? 0),
+  });
+  return c.json({
+    ok: true,
+    pending: Number(stats?.pending ?? 0),
+    failed: Number(stats?.failed ?? 0),
+    message: Number(stats?.pending ?? 0) > 0
+      ? "เข้าคิวส่ง Push ใหม่แล้ว"
+      : "ไม่พบอุปกรณ์ที่พร้อมรับ Push สำหรับรายการนี้",
+  });
+});
+
 app.get("/api/admin/notifications", async (c) => {
   const admin = await requireAdmin(c);
   if (!admin) return jsonError(c, "ไม่มีสิทธิ์ใช้งานส่วนผู้ดูแล", 403);
