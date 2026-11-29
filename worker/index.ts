@@ -106,7 +106,9 @@ function cookieOptions(c: Context<{ Bindings: Env }>, maxAge: number) {
   return {
     httpOnly: true,
     secure: new URL(c.req.url).protocol === "https:",
-    sameSite: "Lax" as const,
+    // GitHub Pages calls the Worker API cross-origin. None is required for
+    // credentialed fetches; local HTTP development stays on Lax.
+    sameSite: (new URL(c.req.url).protocol === "https:" ? "None" : "Lax") as "None" | "Lax",
     path: "/",
     maxAge,
   };
@@ -221,12 +223,44 @@ async function authorizeApiKey(c: Context<{ Bindings: Env }>): Promise<ApiKeyAut
   return { ok: true, keyId: used.id, scopes };
 }
 
+const PUBLIC_FRONTEND_ORIGINS = new Set(["https://shph-watko.github.io"]);
+
 app.use("/api/*", async (c, next) => {
-  if (["POST", "PUT", "PATCH", "DELETE"].includes(c.req.method) && !c.req.path.startsWith("/api/v1/")) {
-    const origin = c.req.header("Origin");
-    if (!origin || origin !== new URL(c.req.url).origin) return jsonError(c, "คำขอนี้ไม่ผ่านการตรวจสอบแหล่งที่มา", 403);
+  const origin = c.req.header("Origin");
+  const workerOrigin = c.env.APP_BASE_URL
+    ? new URL(c.env.APP_BASE_URL).origin
+    : new URL(c.req.url).origin;
+  const originAllowed = Boolean(origin && (origin === workerOrigin || PUBLIC_FRONTEND_ORIGINS.has(origin)));
+
+  // Explicit preflight handling for the static GitHub Pages frontend.
+  if (c.req.method === "OPTIONS") {
+    if (!originAllowed || !origin) return new Response(null, { status: 403 });
+    return new Response(null, {
+      status: 204,
+      headers: {
+        "Access-Control-Allow-Origin": origin,
+        "Access-Control-Allow-Credentials": "true",
+        "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type, Authorization",
+        "Access-Control-Max-Age": "86400",
+        "Vary": "Origin",
+      },
+    });
   }
+
+  if (["POST", "PUT", "PATCH", "DELETE"].includes(c.req.method) && !c.req.path.startsWith("/api/v1/")) {
+    if (!originAllowed) return jsonError(c, "คำขอนี้ไม่ผ่านการตรวจสอบแหล่งที่มา", 403);
+  }
+
   await next();
+
+  if (originAllowed && origin) {
+    c.header("Access-Control-Allow-Origin", origin);
+    c.header("Access-Control-Allow-Credentials", "true");
+    c.header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+    c.header("Access-Control-Allow-Headers", "Content-Type, Authorization");
+    c.header("Vary", "Origin");
+  }
 });
 
 app.get("/api/health", (c) => c.json({ ok: true, service: "checksure-api" }));
