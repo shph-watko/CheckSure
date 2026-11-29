@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { EditorContent, useEditor, type JSONContent, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Underline from "@tiptap/extension-underline";
@@ -17,7 +17,7 @@ import { toast } from "./notice";
 import {
   faAlignCenter, faAlignLeft, faAlignRight, faAlignJustify, faBold, faHeading,
   faHighlighter, faImage, faItalic, faListOl, faListUl,
-  faPaperclip, faRedo, faStrikethrough, faTable, faUnderline,
+  faPaperclip, faRedo, faStrikethrough, faTable, faUnderline, faCode,
   faUndo,
 } from "@fortawesome/free-solid-svg-icons";
 
