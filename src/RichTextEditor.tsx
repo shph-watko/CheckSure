@@ -13,6 +13,7 @@ import TableHeader from "@tiptap/extension-table-header";
 import TableCell from "@tiptap/extension-table-cell";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { apiUrl } from "./api";
+import { toast } from "./notice";
 import {
   faAlignCenter, faAlignLeft, faAlignRight, faAlignJustify, faBold, faHeading,
   faHighlighter, faImage, faItalic, faListOl, faListUl,
@@ -136,8 +137,20 @@ export function RichTextEditor({
 
   const upload = async (file: File, isImage: boolean) => {
     if (!editor) return;
+    const allowedImages = ["image/jpeg", "image/png", "image/webp"];
+    const allowedFiles = [
+      "application/pdf",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      "text/plain",
+    ];
+    if ((isImage && !allowedImages.includes(file.type)) || (!isImage && !allowedFiles.includes(file.type))) {
+      throw new Error("ชนิดไฟล์นี้ยังไม่รองรับ กรุณาเลือก JPG, PNG, WebP, PDF, DOCX, XLSX, PPTX หรือ TXT");
+    }
+    if (!file.size || file.size > 10 * 1024 * 1024) throw new Error("ไฟล์ต้องมีขนาดไม่เกิน 10 MB");
     const media = await onUploadMedia(file);
-    if (isImage && media.contentType.startsWith("image/")) {
+    if (isImage) {
       editor.chain().focus().setImage({ src: media.url, alt: media.originalName }).run();
     } else {
       editor.chain().focus().insertContent({
@@ -146,6 +159,7 @@ export function RichTextEditor({
         marks: [{ type: "link", attrs: { href: media.url, target: "_blank", rel: "noopener noreferrer" } }],
       }).run();
     }
+    toast.success("แนบไฟล์ " + media.originalName + " แล้ว");
   };
 
   if (!editor) return <div className="rich-editor-loading">กำลังเตรียมเครื่องมือแก้ไข...</div>;
@@ -193,11 +207,11 @@ export function RichTextEditor({
         <ToolbarButton editor={editor} label="ย้อนกลับ" icon={faUndo} onClick={() => editor.chain().focus().undo().run()}/>
         <ToolbarButton editor={editor} label="ทำซ้ำ" icon={faRedo} onClick={() => editor.chain().focus().redo().run()}/>
       </div>
-      <input ref={imageInput} hidden type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={(event) => {
-        const file = event.target.files?.[0]; if (file) void upload(file, true).catch(() => undefined); event.target.value = "";
+      <input ref={imageInput} hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => {
+        const file = event.target.files?.[0]; if (file) void upload(file, true).catch((error) => toast.error(error instanceof Error ? error.message : "แนบรูปภาพไม่สำเร็จ")); event.target.value = "";
       }}/>
-      <input ref={fileInput} hidden type="file" accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt" onChange={(event) => {
-        const file = event.target.files?.[0]; if (file) void upload(file, false).catch(() => undefined); event.target.value = "";
+      <input ref={fileInput} hidden type="file" accept="application/pdf,.docx,.xlsx,.pptx,.txt" onChange={(event) => {
+        const file = event.target.files?.[0]; if (file) void upload(file, false).catch((error) => toast.error(error instanceof Error ? error.message : "แนบไฟล์ไม่สำเร็จ")); event.target.value = "";
       }}/>
       <EditorContent editor={editor} />
       <div className="rich-editor-footer">จัดรูปแบบข้อความ แทรกรูปภาพ ตาราง และแนบไฟล์ได้ · เนื้อหาจะถูกตรวจสอบก่อนเผยแพร่</div>
