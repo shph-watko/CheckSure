@@ -52,7 +52,7 @@ export async function createLookupHash(env: Env, subjectType: string, value: str
 async function encryptionKey(env: Env): Promise<CryptoKey> {
   const raw = fromBase64(env.ENCRYPTION_KEY);
   if (raw.length !== 32) throw new Error("ENCRYPTION_KEY must decode to exactly 32 bytes");
-  return crypto.subtle.importKey("raw", raw, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+  return crypto.subtle.importKey("raw", raw as unknown as BufferSource, { name: "AES-GCM", false, ["encrypt", "decrypt"]);
 }
 
 export async function encryptText(env: Env, value: string): Promise<string> {
@@ -67,7 +67,7 @@ export async function decryptText(env: Env, value: string): Promise<string> {
   const padBase64 = (input: string) => { const normalized = input.replace(/-/g, "+").replace(/_/g, "/"); return normalized + "=".repeat((4 - normalized.length % 4) % 4); };
   const iv = fromBase64(padBase64(ivPart));
   const data = fromBase64(padBase64(dataPart));
-  const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, await encryptionKey(env), data);
+  const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: iv as unknown as BufferSource }, await encryptionKey(env), data as unknown as BufferSource);
   return new TextDecoder().decode(plain);
 }
 
