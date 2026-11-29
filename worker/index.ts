@@ -823,6 +823,27 @@ app.delete("/api/me/push-subscriptions", async (c) => {
   return c.json({ ok: true });
 });
 
+app.post("/api/me/push-subscriptions/test", async (c) => {
+  const user = await requireUser(c);
+  if (!user) return jsonError(c, "กรุณาเข้าสู่ระบบ", 401);
+  if (!c.env.VAPID_SUBJECT || !c.env.VAPID_PUBLIC_KEY || !c.env.VAPID_PRIVATE_KEY) {
+    return jsonError(c, "ระบบยังตั้งค่า Web Push ไม่ครบ", 503);
+  }
+  const subscription = await c.env.DB.prepare(
+    "SELECT id FROM push_subscriptions WHERE user_id = ? LIMIT 1",
+  ).bind(user.id).first();
+  if (!subscription) return jsonError(c, "อุปกรณ์นี้ยังไม่ได้สมัครรับการแจ้งเตือน กรุณากดเปิดการแจ้งเตือนก่อน", 409);
+
+  const result = await createUserNotification(c.env, [user.id], {
+    type: "custom",
+    title: "ทดสอบการแจ้งเตือน CheckSure",
+    body: "หากเห็นข้อความนี้ แสดงว่าอุปกรณ์ได้รับ Web Push จาก CheckSure แล้ว",
+    urlPath: "/notifications",
+  });
+  c.executionCtx.waitUntil(processPushQueue(c.env));
+  return c.json({ ok: true, notificationId: result.notificationId, pushQueued: result.push.queued }, 201);
+});
+
 app.get("/api/me/notifications", async (c) => {
   const user = await requireUser(c);
   if (!user) return jsonError(c, "กรุณาเข้าสู่ระบบ", 401);
