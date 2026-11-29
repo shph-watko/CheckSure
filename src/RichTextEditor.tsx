@@ -1,0 +1,180 @@
+import { useEffect, useRef } from "react";
+import { EditorContent, useEditor, type JSONContent, type Editor } from "@tiptap/react";
+import StarterKit from "@tiptap/starter-kit";
+import Underline from "@tiptap/extension-underline";
+import Link from "@tiptap/extension-link";
+import Image from "@tiptap/extension-image";
+import TextAlign from "@tiptap/extension-text-align";
+import TextStyle from "@tiptap/extension-text-style";
+import Color from "@tiptap/extension-color";
+import Highlight from "@tiptap/extension-highlight";
+import Table from "@tiptap/extension-table";
+import TableRow from "@tiptap/extension-table-row";
+import TableHeader from "@tiptap/extension-table-header";
+import TableCell from "@tiptap/extension-table-cell";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import {
+  faAlignCenter, faAlignLeft, faAlignRight, faBold, faHeading,
+  faHighlighter, faImage, faItalic, faListOl, faListUl,
+  faPaperclip, faRedo, faStrikethrough, faTable, faUnderline,
+  faUndo,
+} from "@fortawesome/free-solid-svg-icons";
+
+export interface UploadedEditorialMedia {
+  id: string;
+  url: string;
+  originalName: string;
+  contentType: string;
+}
+export type UploadEditorialMedia = (file: File) => Promise<UploadedEditorialMedia>;
+
+const extensions = [
+  StarterKit.configure({ heading: { levels: [1, 2, 3] } }),
+  Underline,
+  Link.configure({ openOnClick: false, autolink: false, linkOnPaste: true }),
+  Image.configure({ allowBase64: false, HTMLAttributes: { loading: "lazy" } }),
+  TextAlign.configure({ types: ["heading", "paragraph"] }),
+  TextStyle,
+  Color,
+  Highlight.configure({ multicolor: true }),
+  Table.configure({ resizable: true }),
+  TableRow,
+  TableHeader,
+  TableCell,
+];
+
+function ToolbarButton({
+  editor,
+  label,
+  icon,
+  active,
+  onClick,
+}: {
+  editor: Editor;
+  label: string;
+  icon: any;
+  active?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button type="button" title={label} aria-label={label}
+      className={`rich-toolbar-button ${active ? "is-active" : ""}`}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={onClick}>
+      <FontAwesomeIcon icon={icon} />
+    </button>
+  );
+}
+
+export function RichTextEditor({
+  value,
+  onChange,
+  onUploadMedia,
+  placeholder = "เริ่มพิมพ์เนื้อหาที่นี่...",
+}: {
+  value: JSONContent;
+  onChange: (next: JSONContent) => void;
+  onUploadMedia: UploadEditorialMedia;
+  placeholder?: string;
+}) {
+  const imageInput = useRef<HTMLInputElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const editor = useEditor({
+    extensions,
+    content: value,
+    immediatelyRender: false,
+    editorProps: {
+      attributes: {
+        class: "rich-editor-content",
+        spellcheck: "true",
+        "aria-label": "พื้นที่แก้ไขเนื้อหา",
+      },
+    },
+    onUpdate: ({ editor: instance }) => onChange(instance.getJSON()),
+  });
+
+  useEffect(() => {
+    if (editor && value && JSON.stringify(editor.getJSON()) !== JSON.stringify(value)) {
+      editor.commands.setContent(value);
+    }
+  }, [editor, value]);
+
+  const upload = async (file: File, isImage: boolean) => {
+    if (!editor) return;
+    const media = await onUploadMedia(file);
+    if (isImage && media.contentType.startsWith("image/")) {
+      editor.chain().focus().setImage({ src: media.url, alt: media.originalName }).run();
+    } else {
+      editor.chain().focus().insertContent({
+        type: "text",
+        text: media.originalName,
+        marks: [{ type: "link", attrs: { href: media.url, target: "_blank", rel: "noopener noreferrer" } }],
+      }).run();
+    }
+  };
+
+  if (!editor) return <div className="rich-editor-loading">กำลังเตรียมเครื่องมือแก้ไข...</div>;
+
+  return (
+    <div className="rich-editor">
+      <div className="rich-toolbar" role="toolbar" aria-label="เครื่องมือจัดรูปแบบ">
+        <select className="rich-heading-select" aria-label="ระดับหัวข้อ" value={
+          editor.isActive("heading", { level: 1 }) ? "1" :
+          editor.isActive("heading", { level: 2 }) ? "2" :
+          editor.isActive("heading", { level: 3 }) ? "3" : "p"
+        } onChange={(event) => {
+          const value = event.target.value;
+          if (value === "p") editor.chain().focus().setParagraph().run();
+          else editor.chain().focus().toggleHeading({ level: Number(value) as 1 | 2 | 3 }).run();
+        }}>
+          <option value="p">เนื้อหาปกติ</option><option value="1">หัวข้อ 1</option><option value="2">หัวข้อ 2</option><option value="3">หัวข้อ 3</option>
+        </select>
+        <span className="rich-toolbar-separator"/>
+        <ToolbarButton editor={editor} label="ตัวหนา" icon={faBold} active={editor.isActive("bold")} onClick={() => editor.chain().focus().toggleBold().run()}/>
+        <ToolbarButton editor={editor} label="ตัวเอียง" icon={faItalic} active={editor.isActive("italic")} onClick={() => editor.chain().focus().toggleItalic().run()}/>
+        <ToolbarButton editor={editor} label="ขีดเส้นใต้" icon={faUnderline} active={editor.isActive("underline")} onClick={() => editor.chain().focus().toggleUnderline().run()}/>
+        <ToolbarButton editor={editor} label="ขีดฆ่า" icon={faStrikethrough} active={editor.isActive("strike")} onClick={() => editor.chain().focus().toggleStrike().run()}/>
+        <label className="rich-color-control" title="สีตัวอักษร"><FontAwesomeIcon icon={faHeading}/><input type="color" defaultValue="#243f4d" onChange={(event) => editor.chain().focus().setColor(event.target.value).run()} /></label>
+        <ToolbarButton editor={editor} label="ไฮไลต์" icon={faHighlighter} active={editor.isActive("highlight")} onClick={() => editor.chain().focus().toggleHighlight({ color: "#fff0a8" }).run()}/>
+        <span className="rich-toolbar-separator"/>
+        <ToolbarButton editor={editor} label="ชิดซ้าย" icon={faAlignLeft} active={editor.isActive({ textAlign: "left" })} onClick={() => editor.chain().focus().setTextAlign("left").run()}/>
+        <ToolbarButton editor={editor} label="กึ่งกลาง" icon={faAlignCenter} active={editor.isActive({ textAlign: "center" })} onClick={() => editor.chain().focus().setTextAlign("center").run()}/>
+        <ToolbarButton editor={editor} label="ชิดขวา" icon={faAlignRight} active={editor.isActive({ textAlign: "right" })} onClick={() => editor.chain().focus().setTextAlign("right").run()}/>
+        <span className="rich-toolbar-separator"/>
+        <ToolbarButton editor={editor} label="รายการจุด" icon={faListUl} active={editor.isActive("bulletList")} onClick={() => editor.chain().focus().toggleBulletList().run()}/>
+        <ToolbarButton editor={editor} label="รายการลำดับ" icon={faListOl} active={editor.isActive("orderedList")} onClick={() => editor.chain().focus().toggleOrderedList().run()}/>
+        <ToolbarButton editor={editor} label="เพิ่มตาราง" icon={faTable} onClick={() => editor.chain().focus().insertTable({ rows: 2, cols: 3, withHeaderRow: true }).run()}/>
+        <span className="rich-toolbar-separator"/>
+        <ToolbarButton editor={editor} label="เพิ่มรูปภาพ" icon={faImage} onClick={() => imageInput.current?.click()}/>
+        <ToolbarButton editor={editor} label="แนบไฟล์" icon={faPaperclip} onClick={() => fileInput.current?.click()}/>
+        <span className="rich-toolbar-spacer"/>
+        <ToolbarButton editor={editor} label="ย้อนกลับ" icon={faUndo} onClick={() => editor.chain().focus().undo().run()}/>
+        <ToolbarButton editor={editor} label="ทำซ้ำ" icon={faRedo} onClick={() => editor.chain().focus().redo().run()}/>
+      </div>
+      <input ref={imageInput} hidden type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={(event) => {
+        const file = event.target.files?.[0]; if (file) void upload(file, true).catch(() => undefined); event.target.value = "";
+      }}/>
+      <input ref={fileInput} hidden type="file" accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt" onChange={(event) => {
+        const file = event.target.files?.[0]; if (file) void upload(file, false).catch(() => undefined); event.target.value = "";
+      }}/>
+      <EditorContent editor={editor} />
+      <div className="rich-editor-footer">จัดรูปแบบข้อความ แทรกรูปภาพ ตาราง และแนบไฟล์ได้ · เนื้อหาจะถูกตรวจสอบก่อนเผยแพร่</div>
+    </div>
+  );
+}
+
+export function RichTextViewer({ content }: { content: JSONContent | null | undefined }) {
+  const editor = useEditor({
+    extensions,
+    content: content ?? { type: "doc", content: [{ type: "paragraph" }] },
+    editable: false,
+    immediatelyRender: false,
+    editorProps: { attributes: { class: "rich-viewer-content" } },
+  });
+  useEffect(() => {
+    if (editor && content && JSON.stringify(editor.getJSON()) !== JSON.stringify(content)) {
+      editor.commands.setContent(content);
+    }
+  }, [editor, content]);
+  return <div className="rich-viewer">{editor ? <EditorContent editor={editor}/> : null}</div>;
+}
