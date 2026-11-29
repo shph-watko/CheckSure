@@ -8,6 +8,7 @@ import {
 import { api, apiUrl } from "./api";
 import { confirmAction, toast } from "./notice";
 import { RichTextEditor, type UploadedEditorialMedia } from "./RichTextEditor";
+import { PushNotificationSettings } from "./NotificationsPage";
 
 type Mode = "articles" | "announcements" | "notifications";
 type DocumentValue = JSONContent;
@@ -287,6 +288,7 @@ export default function AdminContentManager({ mode }: { mode: Mode }) {
 
   if (mode === "notifications") {
     return <div className="admin-communications">
+      <PushNotificationSettings />
       <section className="panel admin-editor-panel">
         <div className="admin-editor-heading">
           <div><span className="eyebrow">SEND NOTICE</span><h3><FontAwesomeIcon icon={faBell}/> สร้างการแจ้งเตือน</h3><p>ส่งเข้า Inbox ของสมาชิก และส่ง Web Push ไปยังอุปกรณ์ที่อนุญาตแล้ว</p></div>
