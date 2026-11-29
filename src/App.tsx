@@ -174,11 +174,11 @@ function Shell() {
     <div className="app-shell">
       <header className="topbar">
         <NavLink to="/" className="brand">
-          <span className="brand-symbol"><Icon icon={faShieldHalved} /></span>
+          <span className="brand-symbol" aria-hidden="true">C</span>
           <span><strong>CheckSure</strong><small>เช็กชัวร์ ก่อนซื้อ ก่อนขาย</small></span>
         </NavLink>
         <div className="topbar-right">
-          <span className="topbar-tag"><Icon icon={faShieldHalved} /> พื้นที่ตรวจสอบข้อมูลซื้อขาย</span>
+          <span className="topbar-tag">ศูนย์ตรวจสอบข้อมูลการซื้อขายออนไลน์</span>
           {user ? (
             <div className="user-menu">
               <button className="user-chip" onClick={() => navigate("/account")}>
@@ -244,9 +244,9 @@ function HomePage() {
   };
   return (
     <div className="page-stack">
-      <section className="hero-panel">
+      <section className="home-intro">
         <div className="hero-copy">
-          <div className="hero-kicker"><span className="live-dot" /> CHECK BEFORE YOU PAY</div>
+          <div className="hero-kicker">CHECKSURE <span>/</span> ตรวจสอบก่อนทำธุรกรรม</div>
           <h1>เช็กให้ชัวร์<br /><span>ก่อนซื้อ ก่อนขาย</span></h1>
           <p>ตรวจสอบข้อมูลผู้ซื้อและผู้ขาย พร้อมรายงานเหตุการณ์ซื้อขายออนไลน์ เพื่อช่วยให้ทุกการตัดสินใจรอบคอบขึ้น</p>
           <form className="hero-search" onSubmit={submitSearch}>
@@ -255,12 +255,6 @@ function HomePage() {
             <button type="submit" disabled={query.trim().length < 3}>ตรวจสอบ <Icon icon={faArrowRight} /></button>
           </form>
           <div className="hero-helper"><Icon icon={faCircleInfo} /> ค้นหาได้โดยไม่ต้องเข้าสู่ระบบ · ผลลัพธ์แสดงเฉพาะรายงานที่ผ่านการตรวจสอบ</div>
-        </div>
-        <div className="hero-visual" aria-hidden="true">
-          <div className="hero-orbit orbit-one" /><div className="hero-orbit orbit-two" />
-          <div className="hero-shield"><Icon icon={faShieldHalved} /></div>
-          <div className="floating-card float-top"><span className="float-icon green"><Icon icon={faCircleCheck} /></span><span><b>Verified review</b><small>ข้อมูลผ่านการตรวจสอบ</small></span></div>
-          <div className="floating-card float-bottom"><span className="float-icon blue"><Icon icon={faShieldHalved} /></span><span><b>Evidence protected</b><small>จัดเก็บหลักฐานอย่างปลอดภัย</small></span></div>
         </div>
       </section>
 
