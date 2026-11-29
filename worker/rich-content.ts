@@ -8,6 +8,8 @@ const allowedNodes = new Set([
 const allowedMarks = new Set(["bold", "italic", "strike", "underline", "link", "textStyle", "highlight"]);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const colour = /^#[0-9a-f]{6}$/i;
+const fontSizes = new Set(["12px","14px","16px","18px","20px","22px","24px","28px","32px","36px","40px","48px"]);
+const fontFamilies = new Set(["TH Sarabun PSK","Arial","Tahoma","Georgia","Verdana","Times New Roman"]);
 const MAX_NODES = 5000;
 const MAX_TEXT = 20000;
 
@@ -41,7 +43,15 @@ export function validateRichDocument(input: unknown): CleanRichDocument | null {
       const attrs = value.attrs && typeof value.attrs === "object" ? value.attrs as Record<string, unknown> : {};
       const level = Number(attrs.level ?? 1);
       if (![1, 2, 3].includes(level)) return null;
-      result.attrs = { level };
+      const textAlign = attrs.textAlign;
+      result.attrs = {
+        level,
+        ...(textAlign === "left" || textAlign === "center" || textAlign === "right" || textAlign === "justify" ? { textAlign } : {}),
+      };
+    } else if (value.type === "paragraph") {
+      const attrs = value.attrs && typeof value.attrs === "object" ? value.attrs as Record<string, unknown> : {};
+      const textAlign = attrs.textAlign;
+      if (textAlign === "left" || textAlign === "center" || textAlign === "right" || textAlign === "justify") result.attrs = { textAlign };
     } else if (value.type === "orderedList") {
       const attrs = value.attrs && typeof value.attrs === "object" ? value.attrs as Record<string, unknown> : {};
       const start = Number(attrs.start ?? 1);
@@ -90,12 +100,14 @@ export function validateRichDocument(input: unknown): CleanRichDocument | null {
           marks.push({ type: "link", attrs: { href, target: "_blank", rel: "noopener noreferrer" } });
         } else if (mark.type === "textStyle" || mark.type === "highlight") {
           const attrs = mark.attrs && typeof mark.attrs === "object" ? mark.attrs as Record<string, unknown> : {};
-          const colorValue = attrs.color;
-          if (typeof colorValue === "string" && colour.test(colorValue)) {
-            marks.push({ type: mark.type, attrs: { color: colorValue } });
-          } else {
-            marks.push({ type: mark.type });
+          const safeAttrs: Record<string, string> = {};
+          if (typeof attrs.color === "string" && colour.test(attrs.color)) safeAttrs.color = attrs.color;
+          if (mark.type === "textStyle") {
+            if (typeof attrs.fontSize === "string" && fontSizes.has(attrs.fontSize)) safeAttrs.fontSize = attrs.fontSize;
+            if (typeof attrs.fontFamily === "string" && fontFamilies.has(attrs.fontFamily)) safeAttrs.fontFamily = attrs.fontFamily;
           }
+          if (Object.keys(safeAttrs).length) marks.push({ type: mark.type, attrs: safeAttrs });
+          else marks.push({ type: mark.type });
         } else {
           marks.push({ type: mark.type });
         }
