@@ -68,7 +68,7 @@ const apiApplicationSchema = z.object({
   integrationPlan: z.string().trim().min(30).max(2000),
   estimatedDailyRequests: z.number().int().min(1).max(1000000),
   allowedOrigin: z.string().url().nullable().refine((v) => v === null || (new URL(v).protocol === "https:" && new URL(v).origin === v)),
-  allowedIps: z.array(z.string().ip()).max(20),
+  allowedIps: z.array(z.union([z.ipv4(), z.ipv6()])).max(20),
   privacyPolicyUrl: z.string().url().refine((v) => new URL(v).protocol === "https:"),
   termsUrl: z.string().url().nullable().refine((v) => v === null || new URL(v).protocol === "https:"),
   retentionDays: z.number().int().min(0).max(365),
