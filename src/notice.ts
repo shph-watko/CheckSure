@@ -1,21 +1,38 @@
 import Swal from "sweetalert2";
 import "sweetalert2/dist/sweetalert2.min.css";
+import { icon } from "@fortawesome/fontawesome-svg-core";
+import {
+  faCircleCheck,
+  faCircleExclamation,
+  faCircleInfo,
+  faTriangleExclamation,
+} from "@fortawesome/free-solid-svg-icons";
 
 type NoticeKind = "success" | "error" | "info" | "warning";
 
-const titles: Record<NoticeKind, string> = {
+const noticeTitles: Record<NoticeKind, string> = {
   success: "ดำเนินการสำเร็จ",
   error: "เกิดข้อผิดพลาด",
   info: "แจ้งให้ทราบ",
   warning: "โปรดตรวจสอบ",
 };
 
+const noticeIcons = {
+  success: faCircleCheck,
+  error: faCircleExclamation,
+  info: faCircleInfo,
+  warning: faTriangleExclamation,
+};
+
+function iconHtml(kind: NoticeKind): string {
+  return icon(noticeIcons[kind], { styles: { width: "1em", height: "1em" } }).html.join("");
+}
+
 function showNotice(type: NoticeKind, message: unknown): void {
-  const text = String(message ?? "");
   void Swal.fire({
-    icon: type,
-    title: titles[type],
-    text,
+    title: noticeTitles[type],
+    text: String(message ?? ""),
+    iconHtml: iconHtml(type),
     position: "center",
     heightAuto: false,
     showCloseButton: true,
@@ -25,7 +42,7 @@ function showNotice(type: NoticeKind, message: unknown): void {
     allowOutsideClick: true,
     customClass: {
       popup: "checksure-swal-popup",
-      icon: "checksure-swal-icon",
+      icon: `checksure-swal-icon checksure-swal-${type}`,
       title: "checksure-swal-title",
       htmlContainer: "checksure-swal-message",
       actions: "checksure-swal-actions",
@@ -41,9 +58,9 @@ export async function confirmAction(
   confirmText = "ยืนยัน",
 ): Promise<boolean> {
   const result = await Swal.fire({
-    icon: "warning",
     title,
     text: message,
+    iconHtml: iconHtml("warning"),
     position: "center",
     heightAuto: false,
     showCloseButton: true,
@@ -55,7 +72,7 @@ export async function confirmAction(
     allowOutsideClick: true,
     customClass: {
       popup: "checksure-swal-popup",
-      icon: "checksure-swal-icon",
+      icon: "checksure-swal-icon checksure-swal-warning",
       title: "checksure-swal-title",
       htmlContainer: "checksure-swal-message",
       actions: "checksure-swal-actions",
