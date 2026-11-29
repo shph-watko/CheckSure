@@ -76,6 +76,7 @@ const apiApplicationSchema = z.object({
   noSoleAutomatedDecision: z.literal(true),
   dataProtectionNotes: z.string().trim().min(30).max(2000),
 });
+const apiApplicantResponseSchema = z.object({ response: z.string().trim().min(30).max(2000) });
 const apiApplicationReviewSchema = z.object({
   decision: z.enum(["approved", "rejected", "need_more_info"]),
   adminNote: z.string().trim().max(1500).optional().default(""),
@@ -625,7 +626,8 @@ app.get("/api/me/api-applications", async (c) => {
   const rows = await c.env.DB.prepare(
     `SELECT a.public_id, a.organization_name, a.organization_type, a.status, a.admin_note, a.created_at,
        k.id AS api_key_id, k.key_prefix, k.secret_ciphertext, k.secret_reveal_claimed_at,
-       k.rate_limit_per_minute, k.daily_limit, k.expires_at, k.revoked_at, k.last_used_at
+       k.rate_limit_per_minute, k.daily_limit, k.expires_at, k.revoked_at, k.last_used_at,
+       a.applicant_response
      FROM api_applications a LEFT JOIN api_keys k ON k.application_id = a.id
      WHERE a.user_id = ? ORDER BY a.created_at DESC LIMIT 20`,
   ).bind(user.id).all();
@@ -635,6 +637,7 @@ app.get("/api/me/api-applications", async (c) => {
     organizationType: row.organization_type,
     status: row.status,
     adminNote: row.admin_note,
+    applicantResponse: row.applicant_response,
     createdAt: row.created_at,
     key: row.api_key_id ? {
       id: row.api_key_id,
@@ -647,6 +650,21 @@ app.get("/api/me/api-applications", async (c) => {
       lastUsedAt: row.last_used_at,
     } : null,
   })) });
+});
+
+app.patch("/api/me/api-applications/:publicId/respond", async (c) => {
+  const user = await requireUser(c);
+  if (!user) return jsonError(c, "กรุณาเข้าสู่ระบบ", 401);
+  let body: unknown;
+  try { body = await c.req.json(); } catch { return jsonError(c, "รูปแบบข้อมูลไม่ถูกต้อง"); }
+  const parsed = apiApplicantResponseSchema.safeParse(body);
+  if (!parsed.success) return jsonError(c, "คำชี้แจงเพิ่มเติมต้องมีความยาว 30–2,000 ตัวอักษร");
+  const result = await c.env.DB.prepare(
+    `UPDATE api_applications SET applicant_response = ?, status = 'pending', updated_at = datetime('now')
+     WHERE public_id = ? AND user_id = ? AND status = 'need_more_info'`,
+  ).bind(parsed.data.response, c.req.param("publicId"), user.id).run();
+  if ((result.meta?.changes ?? 0) === 0) return jsonError(c, "ไม่พบคำร้องที่รอข้อมูลเพิ่มเติม", 409);
+  return c.json({ ok: true, message: "ส่งข้อมูลเพิ่มเติมแล้ว คำร้องกลับเข้าสู่คิวตรวจสอบ" });
 });
 
 app.post("/api/me/api-keys/:id/reveal", async (c) => {
@@ -711,6 +729,7 @@ app.get("/api/admin/api-applications", async (c) => {
     dataProtectionNotes: row.data_protection_notes,
     status: row.status,
     adminNote: row.admin_note,
+    applicantResponse: row.applicant_response,
     createdAt: row.created_at,
   })));
   return c.json({ applications });
