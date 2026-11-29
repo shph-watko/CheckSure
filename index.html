@@ -13,7 +13,7 @@
         var isGitHubPages = location.hostname === "shph-watko.github.io";
         var isBuiltPage = document.querySelector('script[type="module"][src^="/CheckSure/assets/"]');
         if (isGitHubPages && !isBuiltPage) {
-          var route = location.pathname.replace(/^\\/CheckSure\\/?/, "");
+          var route = location.pathname.replace(/^\/CheckSure\/?/, "");
           location.replace("https://checksure.hr-phonixcenter.workers.dev/" + route + location.search + location.hash);
         }
       })();
