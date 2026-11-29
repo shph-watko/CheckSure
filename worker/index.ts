@@ -1130,7 +1130,8 @@ app.patch("/api/admin/reports/:id", async (c) => {
   if (parsed.data.status === "published" && (!parsed.data.publicSummary || parsed.data.publicSummary.length < 20)) {
     return jsonError(c, "ก่อนเผยแพร่ต้องเขียนสรุปสาธารณะที่ผ่านการตรวจข้อมูลส่วนบุคคลแล้ว อย่างน้อย 20 ตัวอักษร");
   }
-  const report = await c.env.DB.prepare("SELECT id FROM reports WHERE id = ?").bind(c.req.param("id")).first();
+  const report = await c.env.DB.prepare("SELECT id, reporter_user_id, public_id FROM reports WHERE id = ?")
+    .bind(c.req.param("id")).first<{ id: string; reporter_user_id: string; public_id: string }>();
   if (!report) return jsonError(c, "ไม่พบรายงาน", 404);
   await c.env.DB.prepare(
     `UPDATE reports SET status = ?, public_summary = ?, moderation_note = ?, moderator_user_id = ?,
@@ -1138,6 +1139,14 @@ app.patch("/api/admin/reports/:id", async (c) => {
   ).bind(parsed.data.status, parsed.data.status === "published" ? parsed.data.publicSummary : null,
     parsed.data.moderationNote ?? null, admin.id, c.req.param("id")).run();
   await writeAudit(c.env, admin.id, `report_${parsed.data.status}`, "report", c.req.param("id"), { status: parsed.data.status });
+  await createUserNotification(c.env, [report.reporter_user_id], {
+    type: "report_status",
+    title: parsed.data.status === "published" ? "รายงานได้รับการอนุมัติ" : "ผลการพิจารณารายงาน",
+    body: parsed.data.status === "published"
+      ? `รายงาน ${report.public_id} ผ่านการตรวจสอบและเผยแพร่แล้ว`
+      : `รายงาน ${report.public_id} ไม่ได้รับการอนุมัติให้เผยแพร่`,
+    urlPath: "/account",
+  });
   return c.json({ ok: true });
 });
 
@@ -1165,7 +1174,8 @@ app.patch("/api/admin/appeals/:id", async (c) => {
   try { body = await c.req.json(); } catch { return jsonError(c, "รูปแบบข้อมูลไม่ถูกต้อง"); }
   const parsed = appealModerationSchema.safeParse(body);
   if (!parsed.success) return jsonError(c, "ข้อมูลการพิจารณาไม่ถูกต้อง");
-  const appeal = await c.env.DB.prepare("SELECT id, report_id FROM appeals WHERE id = ?").bind(c.req.param("id")).first<{ id: string; report_id: string }>();
+  const appeal = await c.env.DB.prepare("SELECT id, report_id, appellant_user_id, public_id FROM appeals WHERE id = ?")
+    .bind(c.req.param("id")).first<{ id: string; report_id: string; appellant_user_id: string; public_id: string }>();
   if (!appeal) return jsonError(c, "ไม่พบคำอุทธรณ์", 404);
   await c.env.DB.batch([
     c.env.DB.prepare(
@@ -1176,6 +1186,13 @@ app.patch("/api/admin/appeals/:id", async (c) => {
     ).bind(parsed.data.status === "accepted" ? "removed" : parsed.data.status === "rejected" ? "published" : "disputed", appeal.report_id),
   ]);
   await writeAudit(c.env, admin.id, `appeal_${parsed.data.status}`, "appeal", appeal.id, { reportId: appeal.report_id });
+  await createUserNotification(c.env, [appeal.appellant_user_id], {
+    type: "appeal_status",
+    title: "อัปเดตผลคำชี้แจง / อุทธรณ์",
+    body: parsed.data.status === "accepted" ? "คำอุทธรณ์ได้รับการยอมรับแล้ว"
+      : parsed.data.status === "rejected" ? "คำอุทธรณ์ไม่ได้รับการยอมรับ" : "ทีมงานขอข้อมูลเพิ่มเติมสำหรับคำอุทธรณ์",
+    urlPath: "/account",
+  });
   return c.json({ ok: true });
 });
 
