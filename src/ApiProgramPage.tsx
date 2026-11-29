@@ -7,7 +7,7 @@ import {
   faShieldHalved, faTrashCan, faTriangleExclamation,
 } from "@fortawesome/free-solid-svg-icons";
 import { toast } from "sonner";
-import { api, type User } from "./api";
+import { api, API_BASE_URL, type User } from "./api";
 
 type Application = {
   publicId: string;
@@ -298,8 +298,8 @@ export default function ApiProgramPage({ user, onLogin }: { user: User | null; o
 
     <section className="api-docs panel">
       <div className="api-docs-heading"><div><span className="eyebrow">INTEGRATION GUIDE</span><h2>รูปแบบ API ที่เปิดให้ใช้งาน</h2><p>ใช้จาก backend ขององค์กรเท่านั้น ไม่ควรฝัง API key ในเว็บไซต์หรือแอปฝั่งผู้ใช้</p></div><span className="api-docs-method">POST</span></div>
-      <div className="api-endpoint"><span>ENDPOINT</span><code>{window.location.origin}/api/v1/check</code></div>
-      <pre className="api-code"><code>{`curl -X POST "${window.location.origin}/api/v1/check" \\\n  -H "Authorization: Bearer cs_live_YOUR_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"subjectType":"bank_account","subjectValue":"1234567890"}'`}</code></pre>
+      <div className="api-endpoint"><span>ENDPOINT</span><code>{(API_BASE_URL || window.location.origin)}/api/v1/check</code></div>
+      <pre className="api-code"><code>{`curl -X POST "${(API_BASE_URL || window.location.origin)}/api/v1/check" \\\n  -H "Authorization: Bearer cs_live_YOUR_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"subjectType":"bank_account","subjectValue":"1234567890"}'`}</code></pre>
       <div className="api-docs-foot"><span><FontAwesomeIcon icon={faNetworkWired} /> Scope: check:subjects</span><span><FontAwesomeIcon icon={faRotate} /> Rate limit ตามที่อนุมัติ</span><span><FontAwesomeIcon icon={faLock} /> Bearer token authentication</span></div>
       <div className="api-disclaimer"><FontAwesomeIcon icon={faTriangleExclamation} /><p>ผลลัพธ์เป็นเพียงสัญญาณจากรายงานที่ผ่านการตรวจสอบและเผยแพร่ ไม่ใช่การยืนยันว่าบุคคลใดกระทำผิด หรือรับรองว่าบุคคลที่ไม่พบข้อมูลมีความปลอดภัย</p></div>
     </section>
