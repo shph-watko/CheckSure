@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faBell, faBellSlash, faCircleCheck, faCircleInfo, faSpinner } from "@fortawesome/free-solid-svg-icons";
+import { faBell, faBellSlash, faCircleCheck, faCircleInfo, faSpinner, faVial } from "@fortawesome/free-solid-svg-icons";
 import { api, apiUrl } from "./api";
 import { toast } from "./notice";
 
@@ -18,6 +18,7 @@ export function PushNotificationSettings() {
   const [permission, setPermission] = useState<NotificationPermission>("default");
   const [enabled, setEnabled] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [testBusy, setTestBusy] = useState(false);
 
   useEffect(() => {
     const available = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
@@ -106,6 +107,21 @@ export function PushNotificationSettings() {
     }
   }, []);
 
+  const sendTest = useCallback(async () => {
+    setTestBusy(true);
+    try {
+      const result = await api<{ pushQueued: number }>("/api/me/push-subscriptions/test", { method: "POST" });
+      if (!result.pushQueued) {
+        throw new Error("ไม่พบอุปกรณ์ที่สมัครรับ Push กรุณาอัปเดตการแจ้งเตือนอีกครั้ง");
+      }
+      toast.success("ส่งคำขอทดสอบแล้ว กรุณาตรวจสอบแถบแจ้งเตือนของโทรศัพท์");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "ส่งการแจ้งเตือนทดสอบไม่สำเร็จ");
+    } finally {
+      setTestBusy(false);
+    }
+  }, []);
+
   return <section className="push-settings panel">
     <div className="push-settings-copy">
       <span className="push-settings-icon"><FontAwesomeIcon icon={faBell} /></span>
@@ -118,7 +134,10 @@ export function PushNotificationSettings() {
       ? <button className="button button-outline button-small" disabled={busy} onClick={() => void disable()}><FontAwesomeIcon icon={faBellSlash}/> ปิดการแจ้งเตือน</button>
       : <button className="button button-primary button-small" disabled={busy || permission === "denied" || !configured} onClick={() => void enable()}>{busy ? <FontAwesomeIcon icon={faSpinner} spin/> : <FontAwesomeIcon icon={faBell}/>} {needsRefresh ? "อัปเดตกุญแจการแจ้งเตือน" : "เปิดการแจ้งเตือน"}</button>}
     {enabled && needsRefresh && <span className="push-unavailable">ต้องอัปเดต subscription เพื่อรับแจ้งเตือน</span>}
-    {enabled && !needsRefresh && <span className="push-enabled"><FontAwesomeIcon icon={faCircleCheck}/> เปิดใช้งาน</span>}
+    {enabled && !needsRefresh && <div className="push-settings-actions">
+      <span className="push-enabled"><FontAwesomeIcon icon={faCircleCheck}/> เปิดใช้งาน</span>
+      <button className="button button-outline button-small" disabled={testBusy} onClick={() => void sendTest()}>{testBusy ? <FontAwesomeIcon icon={faSpinner} spin/> : <FontAwesomeIcon icon={faVial}/>} ส่งทดสอบ</button>
+    </div>}
   </section>;
 }
 
