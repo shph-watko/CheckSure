@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { NavLink } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
-  faArrowRight, faBuilding, faCheck, faChevronDown, faClipboardCheck,
+  faArrowRight, faBuilding, faCheck, faClipboardCheck, faGaugeHigh,
   faCode, faCopy, faKey, faLock, faNetworkWired, faRotate,
   faShieldHalved, faTrashCan, faTriangleExclamation,
 } from "@fortawesome/free-solid-svg-icons";
@@ -78,7 +78,7 @@ const initialForm = {
   dataProtectionNotes: "",
 };
 
-function Field({ label, hint, children, full = false }: { label: string; hint?: string; children: React.ReactNode; full?: boolean }) {
+function Field({ label, hint, children, full = false }: { label: string; hint?: string; children: ReactNode; full?: boolean }) {
   return <label className={`api-field ${full ? "full" : ""}`}><span>{label}{hint && <small>{hint}</small>}</span>{children}</label>;
 }
 
