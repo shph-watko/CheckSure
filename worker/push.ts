@@ -210,7 +210,7 @@ export async function savePushSubscription(
     userAgent?.slice(0, 300) ?? null).run();
 }
 
-export async function deletePushSubscription(env: Env, subscription: PushSubscription): Promise<void> {
+export async function deletePushSubscription(env: Env, userId: string, subscription: PushSubscription): Promise<void> {
   const endpointHash = await sha256Hex(subscription.endpoint);
-  await env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint_hash = ?").bind(endpointHash).run();
+  await env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint_hash = ? AND user_id = ?").bind(endpointHash, userId).run();
 }
