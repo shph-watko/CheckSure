@@ -60,7 +60,7 @@ function GoogleLoginDialog({ open, onOpenChange }: { open: boolean; onOpenChange
         <Dialog.Overlay className="dialog-overlay" />
         <Dialog.Content className="dialog-content login-dialog">
           <Dialog.Close className="dialog-close" aria-label="ปิด"><Icon icon={faXmark} /></Dialog.Close>
-          <div className="login-mark"><Icon icon={faShieldHalved} /></div>
+          <div className="login-mark" aria-hidden="true">C</div>
           <Dialog.Title className="dialog-title">เข้าสู่ระบบ CheckSure</Dialog.Title>
           <Dialog.Description className="dialog-description">
             ใช้บัญชี Google เพื่อส่งรายงาน ติดตามสถานะ และจัดการข้อมูลของคุณ
