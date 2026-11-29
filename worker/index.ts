@@ -1187,6 +1187,7 @@ app.patch("/api/admin/reports/:id", async (c) => {
       : `รายงาน ${report.public_id} ไม่ได้รับการอนุมัติให้เผยแพร่`,
     urlPath: "/account",
   });
+  c.executionCtx.waitUntil(processPushQueue(c.env));
   return c.json({ ok: true });
 });
 
@@ -1233,6 +1234,7 @@ app.patch("/api/admin/appeals/:id", async (c) => {
       : parsed.data.status === "rejected" ? "คำอุทธรณ์ไม่ได้รับการยอมรับ" : "ทีมงานขอข้อมูลเพิ่มเติมสำหรับคำอุทธรณ์",
     urlPath: "/account",
   });
+  c.executionCtx.waitUntil(processPushQueue(c.env));
   return c.json({ ok: true });
 });
 
@@ -1359,6 +1361,7 @@ app.post("/api/admin/notifications", async (c) => {
   ];
   await c.env.DB.batch(statements);
   const queued = await queueNotificationPush(c.env, notificationId);
+  c.executionCtx.waitUntil(processPushQueue(c.env));
   if (parsed.data.imageMediaId) {
     // The media route checks the recipient row before serving targeted notification images.
   }
@@ -1400,6 +1403,7 @@ app.post("/api/admin/articles", async (c) => {
       body: parsed.data.summary, urlPath: "/knowledge/" + parsed.data.slug,
       imageMediaId: rich.mediaIds[0] ?? null,
     });
+    c.executionCtx.waitUntil(processPushQueue(c.env));
   }
   return c.json({ ok: true, id }, 201);
 });
@@ -1478,6 +1482,7 @@ app.post("/api/admin/announcements", async (c) => {
       body: parsed.data.summary || "มีประกาศใหม่จาก CheckSure",
       urlPath: "/", imageMediaId: rich.mediaIds[0] ?? null,
     });
+    c.executionCtx.waitUntil(processPushQueue(c.env));
   }
   return c.json({ ok: true, id }, 201);
 });
