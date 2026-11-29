@@ -1,5 +1,5 @@
 import { buildPushPayload, type PushSubscription, type VapidKeys } from "@block65/webcrypto-web-push";
-import { decryptText, sha256Hex } from "./crypto";
+import { decryptText, encryptText, sha256Hex } from "./crypto";
 import type { Env } from "./types";
 
 export interface PushPayload {
@@ -14,7 +14,7 @@ export interface PushPayload {
 // Keep each send below the Workers Free subrequest budget. The in-app inbox is
 // always delivered to every selected user; this ceiling only applies to the
 // immediate Web Push fan-out in one request.
-const MAX_PUSH_DELIVERIES_PER_REQUEST = 40;
+const MAX_PUSH_DELIVERIES_PER_REQUEST = 15;
 
 export async function sendPushToUsers(
   env: Env,
@@ -69,7 +69,6 @@ export async function sendPushToUsers(
         failed += 1;
       } else if (response.ok) {
         sent += 1;
-        await env.DB.prepare("UPDATE push_subscriptions SET last_used_at = datetime('now') WHERE id = ?").bind(row.id).run();
       } else {
         failed += 1;
       }
@@ -91,9 +90,9 @@ export async function savePushSubscription(
   if (endpoint.protocol !== "https:") throw new Error("Push endpoint ต้องใช้ HTTPS");
   const endpointHash = await sha256Hex(subscription.endpoint);
   const [endpointCiphertext, p256dhCiphertext, authCiphertext] = await Promise.all([
-    import("./crypto").then(({ encryptText }) => encryptText(env, subscription.endpoint)),
-    import("./crypto").then(({ encryptText }) => encryptText(env, subscription.keys.p256dh)),
-    import("./crypto").then(({ encryptText }) => encryptText(env, subscription.keys.auth)),
+    encryptText(env, subscription.endpoint),
+    encryptText(env, subscription.keys.p256dh),
+    encryptText(env, subscription.keys.auth),
   ]);
   await env.DB.prepare(
     `INSERT INTO push_subscriptions (id, user_id, endpoint_hash, endpoint_ciphertext, p256dh_ciphertext, auth_ciphertext, user_agent)
