@@ -13,6 +13,7 @@ function decodeBase64Url(value: string): Uint8Array {
 
 export function PushNotificationSettings() {
   const [supported, setSupported] = useState(false);
+  const [configured, setConfigured] = useState(false);
   const [permission, setPermission] = useState<NotificationPermission>("default");
   const [enabled, setEnabled] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -22,6 +23,9 @@ export function PushNotificationSettings() {
     setSupported(available);
     if (!available) return;
     setPermission(Notification.permission);
+    api<{ publicKey: string }>("/api/push/public-key")
+      .then(() => setConfigured(true))
+      .catch(() => setConfigured(false));
     navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL })
       .then((registration) => registration.pushManager.getSubscription())
       .then((subscription) => setEnabled(Boolean(subscription)))
@@ -32,6 +36,7 @@ export function PushNotificationSettings() {
     setBusy(true);
     try {
       if (!supported) throw new Error("เบราว์เซอร์นี้ยังไม่รองรับ Web Push");
+      if (!configured) throw new Error("ระบบยังไม่ได้ตั้งค่า VAPID key กรุณาติดต่อผู้ดูแลระบบ");
       const key = await api<{ publicKey: string }>("/api/push/public-key");
       if (!key.publicKey) throw new Error("ระบบยังไม่ได้ตั้งค่ากุญแจ Web Push");
       const permissionResult = await Notification.requestPermission();
@@ -54,7 +59,7 @@ export function PushNotificationSettings() {
     } finally {
       setBusy(false);
     }
-  }, [supported]);
+  }, [supported, configured]);
 
   const disable = useCallback(async () => {
     setBusy(true);
@@ -79,12 +84,12 @@ export function PushNotificationSettings() {
       <span className="push-settings-icon"><FontAwesomeIcon icon={faBell} /></span>
       <div>
         <strong>การแจ้งเตือนบนอุปกรณ์</strong>
-        <p>{!supported ? "เบราว์เซอร์นี้ไม่รองรับ Web Push หรือไม่ได้เปิดผ่าน HTTPS" : enabled ? "อุปกรณ์นี้พร้อมรับการแจ้งเตือนเมื่อมีการอัปเดตสถานะหรือข่าวสาร" : permission === "denied" ? "คุณปิดสิทธิ์การแจ้งเตือนในเบราว์เซอร์แล้ว" : "อนุญาตเพื่อรับแจ้งเตือนเมื่อรายงานได้รับการอนุมัติหรือมีข่าวสารใหม่"}</p>
+        <p>{!supported ? "เบราว์เซอร์นี้ไม่รองรับ Web Push หรือไม่ได้เปิดผ่าน HTTPS" : !configured ? "ผู้ดูแลระบบยังไม่ได้ตั้งค่า VAPID keys สำหรับส่ง Web Push" : enabled ? "อุปกรณ์นี้พร้อมรับการแจ้งเตือนเมื่อมีการอัปเดตสถานะหรือข่าวสาร" : permission === "denied" ? "คุณปิดสิทธิ์การแจ้งเตือนในเบราว์เซอร์แล้ว" : "อนุญาตเพื่อรับแจ้งเตือนเมื่อรายงานได้รับการอนุมัติหรือมีข่าวสารใหม่"}</p>
       </div>
     </div>
     {!supported ? <span className="push-unavailable"><FontAwesomeIcon icon={faCircleInfo}/> ไม่รองรับ</span> : enabled
       ? <button className="button button-outline button-small" disabled={busy} onClick={() => void disable()}><FontAwesomeIcon icon={faBellSlash}/> ปิดการแจ้งเตือน</button>
-      : <button className="button button-primary button-small" disabled={busy || permission === "denied"} onClick={() => void enable()}>{busy ? <FontAwesomeIcon icon={faSpinner} spin/> : <FontAwesomeIcon icon={faBell}/>} เปิดการแจ้งเตือน</button>}
+      : <button className="button button-primary button-small" disabled={busy || permission === "denied" || !configured} onClick={() => void enable()}>{busy ? <FontAwesomeIcon icon={faSpinner} spin/> : <FontAwesomeIcon icon={faBell}/>} เปิดการแจ้งเตือน</button>}
     {enabled && <span className="push-enabled"><FontAwesomeIcon icon={faCircleCheck}/> เปิดใช้งาน</span>}
   </section>;
 }
