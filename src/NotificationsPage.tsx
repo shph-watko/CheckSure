@@ -110,11 +110,25 @@ export function PushNotificationSettings() {
   const sendTest = useCallback(async () => {
     setTestBusy(true);
     try {
-      const result = await api<{ pushQueued: number }>("/api/me/push-subscriptions/test", { method: "POST" });
+      const result = await api<{
+        pushQueued: number;
+        pushSent: number;
+        pushPending: number;
+        pushFailed: number;
+        pushError: string | null;
+      }>("/api/me/push-subscriptions/test", { method: "POST" });
       if (!result.pushQueued) {
-        throw new Error("ไม่พบอุปกรณ์ที่สมัครรับ Push กรุณาอัปเดตการแจ้งเตือนอีกครั้ง");
+        throw new Error("ไม่พบอุปกรณ์ที่สมัครรับ Push กรุณาอัปเดตกุญแจการแจ้งเตือนแล้วลองใหม่");
       }
-      toast.success("ส่งคำขอทดสอบแล้ว กรุณาตรวจสอบแถบแจ้งเตือนของโทรศัพท์");
+      if (result.pushSent > 0) {
+        toast.success("Push Service รับการแจ้งเตือนทดสอบแล้ว กรุณาตรวจสอบแถบแจ้งเตือนของโทรศัพท์");
+      } else if (result.pushFailed > 0) {
+        toast.error("ส่ง Web Push ไม่สำเร็จ: " + (result.pushError ?? "บริการ Push ปฏิเสธคำขอ กรุณาตรวจสอบสิทธิ์การแจ้งเตือนหรือสมัครอุปกรณ์ใหม่"));
+      } else if (result.pushPending > 0) {
+        toast.info("การแจ้งเตือนยังอยู่ในคิว กรุณารอสักครู่แล้วตรวจสอบอีกครั้ง");
+      } else {
+        toast.error("ไม่พบผลการส่ง Push จากอุปกรณ์นี้");
+      }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "ส่งการแจ้งเตือนทดสอบไม่สำเร็จ");
     } finally {
