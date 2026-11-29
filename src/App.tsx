@@ -10,47 +10,13 @@ import {
   faLock, faFileLines, faScaleBalanced, faCircleInfo, faPaperPlane, faCode,
 } from "@fortawesome/free-solid-svg-icons";
 import { faGoogle } from "@fortawesome/free-brands-svg-icons";
-import { toast, type NoticePayload } from "./notice";
+import { toast } from "./notice";
 import { api, apiUrl, type Report, type User } from "./api";
 import ApiProgramPage from "./ApiProgramPage";
 import ApiAdminQueue from "./ApiAdminQueue";
 
 function Icon({ icon, className = "" }: { icon: any; className?: string }) {
   return <FontAwesomeIcon icon={icon} className={className} aria-hidden="true" />;
-}
-
-function NoticeDialog({ notice, onClose }: { notice: NoticePayload | null; onClose: () => void }) {
-  const icon = notice?.type === "success"
-    ? faCircleCheck
-    : notice?.type === "error"
-      ? faCircleExclamation
-      : notice?.type === "warning"
-        ? faTriangleExclamation
-        : faCircleInfo;
-  const title = notice?.type === "success"
-    ? "ดำเนินการสำเร็จ"
-    : notice?.type === "error"
-      ? "เกิดข้อผิดพลาด"
-      : notice?.type === "warning"
-        ? "โปรดตรวจสอบ"
-        : "แจ้งให้ทราบ";
-
-  return (
-    <Dialog.Root open={Boolean(notice)} onOpenChange={(open) => !open && onClose()}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="notice-overlay" />
-        <Dialog.Content className={`notice-dialog notice-${notice?.type ?? "info"}`} aria-describedby="notice-description">
-          <Dialog.Close className="notice-close" aria-label="ปิดการแจ้งเตือน"><Icon icon={faXmark} /></Dialog.Close>
-          <div className="notice-symbol"><Icon icon={icon} /></div>
-          <Dialog.Title className="notice-title">{title}</Dialog.Title>
-          <Dialog.Description id="notice-description" className="notice-message">
-            {notice?.message}
-          </Dialog.Description>
-          <button className="button button-primary notice-confirm" onClick={onClose}>รับทราบ</button>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
-  );
 }
 
 function GoogleLoginDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (value: boolean) => void }) {
@@ -111,7 +77,6 @@ function Shell() {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
-  const [notice, setNotice] = useState<NoticePayload | null>(null);
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -128,14 +93,6 @@ function Shell() {
 
   useEffect(() => { void refreshUser(); }, [refreshUser]);
 
-  useEffect(() => {
-    const handleNotice = (event: Event) => {
-      const customEvent = event as CustomEvent<NoticePayload>;
-      setNotice(customEvent.detail);
-    };
-    window.addEventListener("checksure:notice", handleNotice);
-    return () => window.removeEventListener("checksure:notice", handleNotice);
-  }, []);
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     if (params.get("login") === "success") {
@@ -228,7 +185,6 @@ function Shell() {
         <NavLink to="/api-access" className={({ isActive }) => `bottom-nav-item ${isActive ? "active" : ""}`}><Icon icon={faCode} /><span>ขอใช้ API</span></NavLink>
       </nav>
       <GoogleLoginDialog open={loginOpen} onOpenChange={setLoginOpen} />
-      <NoticeDialog notice={notice} onClose={() => setNotice(null)} />
     </div>
   );
 }
