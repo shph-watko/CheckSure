@@ -53,6 +53,41 @@ const appealModerationSchema = z.object({
   adminNote: z.string().trim().max(1000).optional(),
 });
 const alertSchema = z.object({ subjectType: z.enum(subjectTypes), subjectValue: z.string().trim().min(3).max(180) });
+
+const apiApplicationSchema = z.object({
+  organizationType: z.enum(["company", "store", "marketplace", "financial", "government", "nonprofit", "developer", "other"]),
+  organizationName: z.string().trim().min(3).max(180),
+  registrationNumber: z.string().trim().max(100).optional().default(""),
+  websiteUrl: z.string().url().refine((v) => new URL(v).protocol === "https:"),
+  contactName: z.string().trim().min(2).max(120),
+  contactTitle: z.string().trim().min(2).max(120),
+  contactEmail: z.string().trim().email().max(254),
+  contactPhone: z.string().trim().min(8).max(30),
+  purposeType: z.enum(["checkout", "marketplace", "risk_review", "internal_ops", "research", "other"]),
+  useCase: z.string().trim().min(50).max(3000),
+  integrationPlan: z.string().trim().min(30).max(2000),
+  estimatedDailyRequests: z.number().int().min(1).max(1000000),
+  allowedOrigin: z.string().url().nullable().refine((v) => v === null || (new URL(v).protocol === "https:" && new URL(v).origin === v)),
+  allowedIps: z.array(z.string().ip()).max(20),
+  privacyPolicyUrl: z.string().url().refine((v) => new URL(v).protocol === "https:"),
+  termsUrl: z.string().url().nullable().refine((v) => v === null || new URL(v).protocol === "https:"),
+  retentionDays: z.number().int().min(0).max(365),
+  hasAccessControls: z.literal(true),
+  noSoleAutomatedDecision: z.literal(true),
+  dataProtectionNotes: z.string().trim().min(30).max(2000),
+});
+const apiApplicationReviewSchema = z.object({
+  decision: z.enum(["approved", "rejected", "need_more_info"]),
+  adminNote: z.string().trim().max(1500).optional().default(""),
+  rateLimitPerMinute: z.number().int().min(1).max(600).default(30),
+  dailyLimit: z.number().int().min(1).max(1000000).default(1000),
+  expiresInDays: z.number().int().min(30).max(730).default(365),
+});
+const apiCheckSchema = z.object({
+  subjectType: z.enum(subjectTypes),
+  subjectValue: z.string().trim().min(3).max(180),
+});
+
 const articleSchema = z.object({
   slug: z.string().trim().min(3).max(100).regex(/^[a-z0-9-]+$/),
   title: z.string().trim().min(5).max(180),
@@ -136,8 +171,57 @@ function isValidEvidenceFile(file: File, bytes: Uint8Array): boolean {
   return false;
 }
 
+type ApiKeyAuthorization =
+  | { ok: true; keyId: string; scopes: string[] }
+  | { ok: false; status: 401 | 403 | 429; message: string };
+
+async function authorizeApiKey(c: Context<{ Bindings: Env }>): Promise<ApiKeyAuthorization> {
+  const authorization = c.req.header("Authorization") ?? "";
+  const match = authorization.match(/^Bearer (cs_live_[A-Za-z0-9_-]{40,100})$/);
+  if (!match) return { ok: false, status: 401, message: "ต้องส่ง API key ใน Authorization: Bearer" };
+  const keyHash = await sha256Hex(match[1]);
+  const row = await c.env.DB.prepare(
+    `SELECT id, scopes_json, allowed_origin, allowed_ips_json, revoked_at, expires_at
+     FROM api_keys WHERE key_hash = ?`,
+  ).bind(keyHash).first<{
+    id: string; scopes_json: string; allowed_origin: string | null; allowed_ips_json: string;
+    revoked_at: string | null; expires_at: string;
+  }>();
+  if (!row || row.revoked_at || row.expires_at <= new Date().toISOString()) {
+    return { ok: false, status: 401, message: "API key ไม่ถูกต้อง หมดอายุ หรือถูกเพิกถอนแล้ว" };
+  }
+  const origin = c.req.header("Origin");
+  if (origin && row.allowed_origin && origin !== row.allowed_origin) {
+    return { ok: false, status: 403, message: "Origin นี้ไม่ได้รับอนุญาตสำหรับ API key" };
+  }
+  let allowedIps: string[] = [];
+  try { allowedIps = JSON.parse(row.allowed_ips_json) as string[]; } catch { allowedIps = []; }
+  const clientIp = c.req.header("CF-Connecting-IP");
+  if (allowedIps.length > 0 && (!clientIp || !allowedIps.includes(clientIp))) {
+    return { ok: false, status: 403, message: "IP address นี้ไม่ได้รับอนุญาตสำหรับ API key" };
+  }
+  const used = await c.env.DB.prepare(
+    `UPDATE api_keys SET
+       minute_window = strftime('%Y-%m-%dT%H:%M', 'now'),
+       minute_count = CASE WHEN minute_window = strftime('%Y-%m-%dT%H:%M', 'now') THEN minute_count + 1 ELSE 1 END,
+       day_window = date('now'),
+       day_count = CASE WHEN day_window = date('now') THEN day_count + 1 ELSE 1 END,
+       last_used_at = datetime('now')
+     WHERE id = ?
+       AND revoked_at IS NULL
+       AND expires_at > datetime('now')
+       AND (minute_window <> strftime('%Y-%m-%dT%H:%M', 'now') OR minute_count < rate_limit_per_minute)
+       AND (day_window <> date('now') OR day_count < daily_limit)
+     RETURNING id, scopes_json`,
+  ).bind(row.id).first<{ id: string; scopes_json: string }>();
+  if (!used) return { ok: false, status: 429, message: "เกินโควตา API ต่อนาทีหรือรายวัน" };
+  let scopes: string[] = [];
+  try { scopes = JSON.parse(used.scopes_json) as string[]; } catch { scopes = []; }
+  return { ok: true, keyId: used.id, scopes };
+}
+
 app.use("/api/*", async (c, next) => {
-  if (["POST", "PUT", "PATCH", "DELETE"].includes(c.req.method)) {
+  if (["POST", "PUT", "PATCH", "DELETE"].includes(c.req.method) && !c.req.path.startsWith("/api/v1/")) {
     const origin = c.req.header("Origin");
     if (!origin || origin !== new URL(c.req.url).origin) return jsonError(c, "คำขอนี้ไม่ผ่านการตรวจสอบแหล่งที่มา", 403);
   }
@@ -489,6 +573,223 @@ app.get("/api/knowledge/:slug", async (c) => {
   ).bind(c.req.param("slug")).first();
   if (!row) return jsonError(c, "ไม่พบบทความ", 404);
   return c.json({ article: row });
+});
+
+
+/* Organization API access: applications, one-time key delivery, revocation and metered checks. */
+app.post("/api/me/api-applications", async (c) => {
+  const user = await requireUser(c);
+  if (!user) return jsonError(c, "กรุณาเข้าสู่ระบบด้วย Google ก่อนยื่นคำร้อง", 401);
+  let body: unknown;
+  try { body = await c.req.json(); } catch { return jsonError(c, "รูปแบบข้อมูลไม่ถูกต้อง"); }
+  const parsed = apiApplicationSchema.safeParse(body);
+  if (!parsed.success) return c.json({ error: "กรุณาตรวจสอบข้อมูลคำร้อง", issues: parsed.error.issues }, 400);
+  const pending = await c.env.DB.prepare(
+    "SELECT id FROM api_applications WHERE user_id = ? AND status IN ('pending', 'need_more_info') LIMIT 1",
+  ).bind(user.id).first();
+  if (pending) return jsonError(c, "คุณมีคำร้อง API ที่กำลังรอการพิจารณาอยู่แล้ว", 409);
+  const recent = await c.env.DB.prepare(
+    "SELECT COUNT(*) AS count FROM api_applications WHERE user_id = ? AND created_at >= datetime('now', '-30 days')",
+  ).bind(user.id).first<{ count: number }>();
+  if ((recent?.count ?? 0) >= 3) return jsonError(c, "ส่งคำร้อง API ได้ไม่เกิน 3 ครั้งใน 30 วัน", 429);
+
+  const d = parsed.data;
+  const id = crypto.randomUUID();
+  const publicId = makePublicId("AP");
+  const [registrationCiphertext, contactEmailCiphertext, contactPhoneCiphertext] = await Promise.all([
+    d.registrationNumber ? encryptText(c.env, d.registrationNumber) : Promise.resolve(null),
+    encryptText(c.env, d.contactEmail),
+    encryptText(c.env, d.contactPhone),
+  ]);
+  await c.env.DB.prepare(
+    `INSERT INTO api_applications (
+      id, public_id, user_id, organization_type, organization_name, registration_number_ciphertext,
+      website_url, contact_name, contact_title, contact_email_ciphertext, contact_phone_ciphertext,
+      purpose_type, use_case, integration_plan, estimated_daily_requests, requested_scopes_json,
+      allowed_origin, allowed_ips_json, privacy_policy_url, terms_url, retention_days,
+      has_access_controls, no_sole_automated_decision, data_protection_notes
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?)`,
+  ).bind(
+    id, publicId, user.id, d.organizationType, d.organizationName, registrationCiphertext, d.websiteUrl,
+    d.contactName, d.contactTitle, contactEmailCiphertext, contactPhoneCiphertext, d.purposeType,
+    d.useCase, d.integrationPlan, d.estimatedDailyRequests, JSON.stringify(["check:subjects"]),
+    d.allowedOrigin, JSON.stringify(d.allowedIps), d.privacyPolicyUrl, d.termsUrl, d.retentionDays,
+    d.dataProtectionNotes,
+  ).run();
+  return c.json({ ok: true, publicId, status: "pending", message: "รับคำร้องแล้ว ทีมงานจะตรวจสอบก่อนเปิดสิทธิ์ใช้งาน" }, 201);
+});
+
+app.get("/api/me/api-applications", async (c) => {
+  const user = await requireUser(c);
+  if (!user) return jsonError(c, "กรุณาเข้าสู่ระบบ", 401);
+  const rows = await c.env.DB.prepare(
+    `SELECT a.public_id, a.organization_name, a.organization_type, a.status, a.admin_note, a.created_at,
+       k.id AS api_key_id, k.key_prefix, k.secret_ciphertext, k.secret_reveal_claimed_at,
+       k.rate_limit_per_minute, k.daily_limit, k.expires_at, k.revoked_at, k.last_used_at
+     FROM api_applications a LEFT JOIN api_keys k ON k.application_id = a.id
+     WHERE a.user_id = ? ORDER BY a.created_at DESC LIMIT 20`,
+  ).bind(user.id).all();
+  return c.json({ applications: (rows.results ?? []).map((row: any) => ({
+    publicId: row.public_id,
+    organizationName: row.organization_name,
+    organizationType: row.organization_type,
+    status: row.status,
+    adminNote: row.admin_note,
+    createdAt: row.created_at,
+    key: row.api_key_id ? {
+      id: row.api_key_id,
+      prefix: row.key_prefix,
+      canReveal: Boolean(row.secret_ciphertext) && !row.secret_reveal_claimed_at,
+      rateLimitPerMinute: row.rate_limit_per_minute,
+      dailyLimit: row.daily_limit,
+      expiresAt: row.expires_at,
+      revokedAt: row.revoked_at,
+      lastUsedAt: row.last_used_at,
+    } : null,
+  })) });
+});
+
+app.post("/api/me/api-keys/:id/reveal", async (c) => {
+  const user = await requireUser(c);
+  if (!user) return jsonError(c, "กรุณาเข้าสู่ระบบ", 401);
+  const claimed = await c.env.DB.prepare(
+    `UPDATE api_keys SET secret_reveal_claimed_at = datetime('now')
+     WHERE id = ? AND user_id = ? AND revoked_at IS NULL
+       AND secret_ciphertext IS NOT NULL AND secret_reveal_claimed_at IS NULL
+     RETURNING secret_ciphertext`,
+  ).bind(c.req.param("id"), user.id).first<{ secret_ciphertext: string }>();
+  if (!claimed) return jsonError(c, "ไม่พบ API key หรือรหัสนี้ถูกเปิดดูไปแล้ว", 409);
+  const apiKey = await decryptText(c.env, claimed.secret_ciphertext);
+  await c.env.DB.prepare("UPDATE api_keys SET secret_ciphertext = NULL WHERE id = ? AND user_id = ?")
+    .bind(c.req.param("id"), user.id).run();
+  return c.json({ apiKey, warning: "แสดงรหัสนี้เพียงครั้งเดียว กรุณาบันทึกใน Secret Manager ของระบบคุณ" });
+});
+
+app.post("/api/me/api-keys/:id/revoke", async (c) => {
+  const user = await requireUser(c);
+  if (!user) return jsonError(c, "กรุณาเข้าสู่ระบบ", 401);
+  const result = await c.env.DB.prepare(
+    "UPDATE api_keys SET revoked_at = datetime('now'), secret_ciphertext = NULL WHERE id = ? AND user_id = ? AND revoked_at IS NULL",
+  ).bind(c.req.param("id"), user.id).run();
+  if ((result.meta?.changes ?? 0) === 0) return jsonError(c, "ไม่พบ API key ที่สามารถเพิกถอนได้", 404);
+  return c.json({ ok: true, message: "เพิกถอน API key แล้ว" });
+});
+
+app.get("/api/admin/api-applications", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return jsonError(c, "ไม่มีสิทธิ์ใช้งานส่วนผู้ดูแล", 403);
+  const rows = await c.env.DB.prepare(
+    `SELECT a.*, u.email AS applicant_email
+     FROM api_applications a JOIN users u ON u.id = a.user_id
+     WHERE a.status IN ('pending', 'need_more_info')
+     ORDER BY a.created_at ASC LIMIT 100`,
+  ).all<any>();
+  const applications = await Promise.all((rows.results ?? []).map(async (row: any) => ({
+    id: row.id,
+    publicId: row.public_id,
+    applicantEmail: row.applicant_email,
+    organizationType: row.organization_type,
+    organizationName: row.organization_name,
+    registrationNumber: row.registration_number_ciphertext ? await decryptText(c.env, row.registration_number_ciphertext) : "",
+    websiteUrl: row.website_url,
+    contactName: row.contact_name,
+    contactTitle: row.contact_title,
+    contactEmail: await decryptText(c.env, row.contact_email_ciphertext),
+    contactPhone: await decryptText(c.env, row.contact_phone_ciphertext),
+    purposeType: row.purpose_type,
+    useCase: row.use_case,
+    integrationPlan: row.integration_plan,
+    estimatedDailyRequests: row.estimated_daily_requests,
+    requestedScopes: JSON.parse(row.requested_scopes_json),
+    allowedOrigin: row.allowed_origin,
+    allowedIps: JSON.parse(row.allowed_ips_json),
+    privacyPolicyUrl: row.privacy_policy_url,
+    termsUrl: row.terms_url,
+    retentionDays: row.retention_days,
+    hasAccessControls: Boolean(row.has_access_controls),
+    noSoleAutomatedDecision: Boolean(row.no_sole_automated_decision),
+    dataProtectionNotes: row.data_protection_notes,
+    status: row.status,
+    adminNote: row.admin_note,
+    createdAt: row.created_at,
+  })));
+  return c.json({ applications });
+});
+
+app.patch("/api/admin/api-applications/:id", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return jsonError(c, "ไม่มีสิทธิ์ใช้งานส่วนผู้ดูแล", 403);
+  let body: unknown;
+  try { body = await c.req.json(); } catch { return jsonError(c, "รูปแบบข้อมูลไม่ถูกต้อง"); }
+  const parsed = apiApplicationReviewSchema.safeParse(body);
+  if (!parsed.success) return jsonError(c, "ข้อมูลการอนุมัติ API ไม่ถูกต้อง");
+  const appRow = await c.env.DB.prepare(
+    "SELECT id, user_id, requested_scopes_json, allowed_origin, allowed_ips_json, status FROM api_applications WHERE id = ?",
+  ).bind(c.req.param("id")).first<any>();
+  if (!appRow || !["pending", "need_more_info"].includes(appRow.status)) {
+    return jsonError(c, "ไม่พบคำร้องที่ยังรอการพิจารณา", 404);
+  }
+  if (parsed.data.decision === "approved") {
+    const existing = await c.env.DB.prepare("SELECT id FROM api_keys WHERE application_id = ?")
+      .bind(appRow.id).first();
+    if (existing) return jsonError(c, "คำร้องนี้มี API key แล้ว", 409);
+    const plainKey = `cs_live_${randomToken(32)}`;
+    const keyId = crypto.randomUUID();
+    const keyHash = await sha256Hex(plainKey);
+    const secretCiphertext = await encryptText(c.env, plainKey);
+    const expiresAt = new Date(Date.now() + parsed.data.expiresInDays * 86400000).toISOString();
+    await c.env.DB.batch([
+      c.env.DB.prepare(
+        `INSERT INTO api_keys (
+          id, application_id, user_id, key_prefix, key_hash, secret_ciphertext,
+          scopes_json, allowed_origin, allowed_ips_json, rate_limit_per_minute, daily_limit, expires_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(
+        keyId, appRow.id, appRow.user_id, plainKey.slice(0, 16), keyHash, secretCiphertext,
+        appRow.requested_scopes_json, appRow.allowed_origin, appRow.allowed_ips_json,
+        parsed.data.rateLimitPerMinute, parsed.data.dailyLimit, expiresAt,
+      ),
+      c.env.DB.prepare(
+        "UPDATE api_applications SET status = 'approved', admin_note = ?, reviewer_user_id = ?, reviewed_at = datetime('now'), updated_at = datetime('now') WHERE id = ?",
+      ).bind(parsed.data.adminNote || null, admin.id, appRow.id),
+    ]);
+  } else {
+    await c.env.DB.prepare(
+      "UPDATE api_applications SET status = ?, admin_note = ?, reviewer_user_id = ?, reviewed_at = datetime('now'), updated_at = datetime('now') WHERE id = ?",
+    ).bind(parsed.data.decision, parsed.data.adminNote || null, admin.id, appRow.id).run();
+  }
+  await writeAudit(c.env, admin.id, `api_application_${parsed.data.decision}`, "api_application", appRow.id, {
+    rateLimitPerMinute: parsed.data.decision === "approved" ? parsed.data.rateLimitPerMinute : null,
+    dailyLimit: parsed.data.decision === "approved" ? parsed.data.dailyLimit : null,
+  });
+  return c.json({ ok: true, status: parsed.data.decision, keyCreated: parsed.data.decision === "approved" });
+});
+
+app.post("/api/v1/check", async (c) => {
+  const auth = await authorizeApiKey(c);
+  if (!auth.ok) return jsonError(c, auth.message, auth.status);
+  if (!auth.scopes.includes("check:subjects")) return jsonError(c, "API key นี้ไม่มีสิทธิ์ check:subjects", 403);
+  let body: unknown;
+  try { body = await c.req.json(); } catch { return jsonError(c, "รูปแบบข้อมูลไม่ถูกต้อง"); }
+  const parsed = apiCheckSchema.safeParse(body);
+  if (!parsed.success) return jsonError(c, "กรุณาระบุ subjectType และ subjectValue ให้ถูกต้อง");
+  const lookupHash = await createLookupHash(c.env, parsed.data.subjectType, parsed.data.subjectValue);
+  const summary = await c.env.DB.prepare(
+    `SELECT COUNT(DISTINCT r.id) AS count, MAX(r.created_at) AS last_reported_at
+     FROM report_subjects s JOIN reports r ON r.id = s.report_id
+     WHERE s.subject_type = ? AND s.lookup_hash = ? AND r.status = 'published'`,
+  ).bind(parsed.data.subjectType, lookupHash).first<{ count: number; last_reported_at: string | null }>();
+  return c.json({
+    ok: true,
+    query: { subjectType: parsed.data.subjectType, maskedValue: maskSubject(parsed.data.subjectType, parsed.data.subjectValue) },
+    result: {
+      status: (summary?.count ?? 0) > 0 ? "reported" : "no_published_reports",
+      reportCount: summary?.count ?? 0,
+      lastReportedAt: summary?.last_reported_at ?? null,
+    },
+    checkedAt: new Date().toISOString(),
+    disclaimer: "ผลลัพธ์ครอบคลุมเฉพาะรายงานที่ผ่านการตรวจสอบและเผยแพร่แล้ว การไม่พบข้อมูลไม่ใช่การรับรองความปลอดภัย และไม่ควรใช้ผลลัพธ์นี้เป็นเหตุผลเดียวในการปฏิเสธบุคคล",
+  });
 });
 
 // Admin-only moderation queue. Private target values and unredacted descriptions never reach public endpoints.
