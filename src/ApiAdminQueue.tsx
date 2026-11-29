@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faArrowRight, faBuilding, faCheck, faCircleInfo, faGlobe, faKey, faLock, faNetworkWired, faShieldHalved, faXmark } from "@fortawesome/free-solid-svg-icons";
-import { toast } from "sonner";
+import { toast } from "./notice";
 import { api } from "./api";
 
 type ApiApplication = {
