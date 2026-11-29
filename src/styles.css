@@ -1206,3 +1206,28 @@ body { font-size: 18px; line-height: 1.55; }
   .admin-notification-history-row { padding: 13px; }
   .push-delivery-summary { gap: 4px 9px; }
 }
+
+
+/* Explicit delivery health and retry controls in the admin notification centre. */
+.admin-push-status { display: grid; gap: 10px; padding: 13px 15px; }
+.admin-push-status-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #304955; font-size: 16px; font-weight: 700; }
+.admin-push-status-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 8px; }
+.admin-push-status-grid span { display: grid; gap: 1px; padding: 8px 10px; border: 1px solid #e3eaec; border-radius: 5px; background: #f8fbfc; color: #819198; font-size: 12px; }
+.admin-push-status-grid b { color: #304955; font-size: 19px; font-weight: 700; }
+.admin-push-status p { margin: 0; color: #7c8e96; font-size: 13px; line-height: 1.6; }
+.push-retry-button { margin-top: 11px; }
+.admin-media-picker { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.admin-media-picker input[type="file"] { display: none; }
+.admin-media-picker small { color: #84949b; font-size: 13px; }
+.admin-notification-image-preview { align-items: flex-start; padding: 10px; border: 1px solid #e0e9eb; border-radius: 6px; background: #f9fbfc; }
+.admin-notification-image-preview img { width: min(230px, 65vw); height: 135px; object-fit: contain; }
+@media (max-width: 580px) {
+  .admin-push-status { padding: 12px; }
+  .admin-push-status-head { align-items: flex-start; flex-direction: column; }
+  .admin-push-status-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .admin-push-status-grid span { padding: 7px 8px; }
+  .admin-push-status-grid b { font-size: 17px; }
+  .admin-media-picker { align-items: flex-start; flex-direction: column; }
+  .admin-media-picker .button { width: 100%; }
+  .admin-notification-image-preview { align-items: stretch; flex-direction: column; }
+}
