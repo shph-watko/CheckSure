@@ -840,8 +840,26 @@ app.post("/api/me/push-subscriptions/test", async (c) => {
     body: "หากเห็นข้อความนี้ แสดงว่าอุปกรณ์ได้รับ Web Push จาก CheckSure แล้ว",
     urlPath: "/notifications",
   });
-  c.executionCtx.waitUntil(processPushQueue(c.env));
-  return c.json({ ok: true, notificationId: result.notificationId, pushQueued: result.push.queued }, 201);
+  await processPushQueue(c.env);
+  const delivery = await c.env.DB.prepare(
+    `SELECT
+      (SELECT COUNT(*) FROM notification_push_queue WHERE notification_id = ? AND status = 'sent') AS sent,
+      (SELECT COUNT(*) FROM notification_push_queue WHERE notification_id = ? AND status = 'pending') AS pending,
+      (SELECT COUNT(*) FROM notification_push_queue WHERE notification_id = ? AND status = 'failed') AS failed,
+      (SELECT last_error FROM notification_push_queue WHERE notification_id = ? AND status = 'failed' ORDER BY created_at DESC LIMIT 1) AS last_error`,
+  ).bind(result.notificationId, result.notificationId, result.notificationId, result.notificationId)
+    .first<{ sent: number; pending: number; failed: number; last_error: string | null }>();
+  const safeError = delivery?.last_error && /^Push service returned HTTP \\d{3}$/.test(delivery.last_error)
+    ? delivery.last_error : null;
+  return c.json({
+    ok: true,
+    notificationId: result.notificationId,
+    pushQueued: result.push.queued,
+    pushSent: Number(delivery?.sent ?? 0),
+    pushPending: Number(delivery?.pending ?? 0),
+    pushFailed: Number(delivery?.failed ?? 0),
+    pushError: safeError,
+  }, 201);
 });
 
 app.get("/api/me/notifications", async (c) => {
