@@ -31,6 +31,7 @@ type ApiApplication = {
   dataProtectionNotes: string;
   status: string;
   adminNote: string | null;
+  applicantResponse: string | null;
   createdAt: string;
 };
 
@@ -90,6 +91,7 @@ function ReviewCard({ item, onReviewed }: { item: ApiApplication; onReviewed: ()
       <div><span>Allowed Origin</span><strong>{item.allowedOrigin || "ไม่จำกัด Origin (server-to-server)"}</strong></div>
       <div><span>IP Allowlist</span><strong>{item.allowedIps.length ? item.allowedIps.join(", ") : "ไม่ได้ระบุ"}</strong></div>
     </div>
+    {item.applicantResponse && <div className="api-admin-note"><strong>ข้อมูลเพิ่มเติมจากผู้ยื่น</strong><p>{item.applicantResponse}</p></div>}
     <div className="api-admin-description"><strong>กรณีใช้งาน</strong><p>{item.useCase}</p><strong>แผนเชื่อมต่อ</strong><p>{item.integrationPlan}</p><strong>มาตรการคุ้มครองข้อมูล</strong><p>{item.dataProtectionNotes}</p></div>
     <div className="api-admin-links"><a href={item.privacyPolicyUrl} target="_blank" rel="noreferrer"><FontAwesomeIcon icon={faShieldHalved} /> Privacy Policy <FontAwesomeIcon icon={faArrowRight} /></a>{item.termsUrl && <a href={item.termsUrl} target="_blank" rel="noreferrer"><FontAwesomeIcon icon={faGlobe} /> Terms <FontAwesomeIcon icon={faArrowRight} /></a>}</div>
     <div className="api-review-controls">
