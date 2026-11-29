@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type ReactNode } from "react";
 import type { JSONContent } from "@tiptap/core";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
@@ -223,7 +223,7 @@ export default function AdminContentManager({ mode }: { mode: Mode }) {
     }
   };
 
-  const uploadNotificationImage = async (event: React.ChangeEvent<HTMLInputElement>) => {
+  const uploadNotificationImage = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
     try {
