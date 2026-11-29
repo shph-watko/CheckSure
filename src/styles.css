@@ -1170,3 +1170,39 @@ body { font-size: 18px; line-height: 1.55; }
   .rich-html-source-actions { flex-direction: column; }
   .rich-html-source-actions .button { width: 100%; }
 }
+
+.push-settings-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 9px;
+}
+.push-delivery-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 13px;
+  margin-top: 9px;
+  color: #7b8f97;
+  font-size: 13px;
+}
+.push-delivery-summary span { display: inline-flex; align-items: center; gap: 4px; }
+.push-delivery-summary b { color: #344f5b; font-weight: 700; }
+.push-delivery-sent b { color: #238178; }
+.push-delivery-pending b { color: #986b33; }
+.push-delivery-failed b { color: #ad5250; }
+.push-delivery-help {
+  margin-top: 8px;
+  padding: 7px 9px;
+  border-left: 2px solid #b98b4a;
+  background: #fbf6ed;
+  color: #856b47;
+  font-size: 13px;
+  line-height: 1.5;
+}
+@media (max-width: 580px) {
+  .push-settings-actions { width: 100%; justify-content: stretch; }
+  .push-settings-actions .button { flex: 1; }
+  .admin-notification-history-row { padding: 13px; }
+  .push-delivery-summary { gap: 4px 9px; }
+}
