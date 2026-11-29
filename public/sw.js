@@ -11,7 +11,7 @@ self.addEventListener("push", (event) => {
       const scopeUrl = new URL(scope);
       const basePath = scopeUrl.pathname.endsWith("/") ? scopeUrl.pathname : scopeUrl.pathname + "/";
       const normalized = requested.startsWith("/") && basePath !== "/" && !requested.startsWith(basePath)
-        ? basePath + requested.replace(/^\\/+/, "")
+        ? basePath + requested.slice(1)
         : requested;
       const url = new URL(normalized, scopeUrl);
       return url.origin === self.location.origin ? url.href : scope;
