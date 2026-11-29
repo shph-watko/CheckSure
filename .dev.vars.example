@@ -1,0 +1,10 @@
+# Copy this file to .dev.vars for local development.
+GOOGLE_CLIENT_ID="YOUR_GOOGLE_OAUTH_CLIENT_ID"
+GOOGLE_CLIENT_SECRET="YOUR_GOOGLE_CLIENT_SECRET"
+APP_BASE_URL="http://localhost:5173"
+SESSION_SECRET="REPLACE_WITH_AT_LEAST_32_RANDOM_BYTES"
+# 32-byte base64 key. Generate with: openssl rand -base64 32
+ENCRYPTION_KEY="REPLACE_WITH_BASE64_32_BYTE_KEY"
+SEARCH_HMAC_SECRET="REPLACE_WITH_A_LONG_RANDOM_SECRET"
+# Comma-separated addresses allowed to use the admin console.
+ADMIN_EMAILS="admin@example.com"
