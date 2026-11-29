@@ -21,7 +21,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers,
     credentials: API_BASE_URL ? "include" : "same-origin",
   });
-  const payload = await response.json().catch(() => ({}));
+  const payload = await response.json().catch((): { error?: string } => ({}));
   if (!response.ok) {
     const error = new Error(payload?.error ?? "ไม่สามารถดำเนินการได้") as ApiError;
     error.status = response.status;
