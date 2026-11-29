@@ -13,6 +13,7 @@ import TableRow from "@tiptap/extension-table-row";
 import TableHeader from "@tiptap/extension-table-header";
 import TableCell from "@tiptap/extension-table-cell";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { apiUrl } from "./api";
 import {
   faAlignCenter, faAlignLeft, faAlignRight, faBold, faHeading,
   faHighlighter, faImage, faItalic, faListOl, faListUl,
@@ -28,11 +29,44 @@ export interface UploadedEditorialMedia {
 }
 export type UploadEditorialMedia = (file: File) => Promise<UploadedEditorialMedia>;
 
+const ApiLink = Link.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      href: {
+        default: null,
+        renderHTML: (attributes) => ({
+          href: typeof attributes.href === "string" && attributes.href.startsWith("/api/content/media/")
+            ? apiUrl(attributes.href)
+            : attributes.href,
+        }),
+      },
+    };
+  },
+}).configure({ openOnClick: false, autolink: false, linkOnPaste: true });
+
+const ApiImage = Image.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      src: {
+        default: null,
+        renderHTML: (attributes) => ({
+          src: typeof attributes.src === "string" && attributes.src.startsWith("/api/content/media/")
+            ? apiUrl(attributes.src)
+            : attributes.src,
+          crossorigin: "use-credentials",
+        }),
+      },
+    };
+  },
+}).configure({ allowBase64: false, HTMLAttributes: { loading: "lazy" } });
+
 const extensions = [
   StarterKit.configure({ heading: { levels: [1, 2, 3] } }),
   Underline,
-  Link.configure({ openOnClick: false, autolink: false, linkOnPaste: true }),
-  Image.configure({ allowBase64: false, HTMLAttributes: { loading: "lazy" } }),
+  ApiLink,
+  ApiImage,
   TextAlign.configure({ types: ["heading", "paragraph"] }),
   TextStyle,
   Color,
