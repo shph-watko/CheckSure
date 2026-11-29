@@ -15,6 +15,7 @@ type Application = {
   organizationType: string;
   status: string;
   adminNote: string | null;
+  applicantResponse: string | null;
   createdAt: string;
   key: null | {
     id: string;
@@ -91,6 +92,7 @@ export default function ApiProgramPage({ user, onLogin }: { user: User | null; o
   const [applications, setApplications] = useState<Application[]>([]);
   const [busy, setBusy] = useState(false);
   const [revealed, setRevealed] = useState<Record<string, string>>({});
+  const [responseDrafts, setResponseDrafts] = useState<Record<string, string>>({});
   const [showForm, setShowForm] = useState(false);
 
   const load = useCallback(async () => {
@@ -149,6 +151,25 @@ export default function ApiProgramPage({ user, onLogin }: { user: User | null; o
       toast.error(error instanceof Error ? error.message : "ส่งคำร้องไม่สำเร็จ");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const sendAdditionalInfo = async (publicId: string) => {
+    const response = (responseDrafts[publicId] ?? "").trim();
+    if (response.length < 30) {
+      toast.error("กรุณากรอกข้อมูลเพิ่มเติมอย่างน้อย 30 ตัวอักษร");
+      return;
+    }
+    try {
+      await api(`/api/me/api-applications/${encodeURIComponent(publicId)}/respond`, {
+        method: "PATCH",
+        body: JSON.stringify({ response }),
+      });
+      setResponseDrafts((previous) => ({ ...previous, [publicId]: "" }));
+      toast.success("ส่งข้อมูลเพิ่มเติมกลับไปยังทีมงานแล้ว");
+      await load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "ส่งข้อมูลเพิ่มเติมไม่สำเร็จ");
     }
   };
 
@@ -217,6 +238,12 @@ export default function ApiProgramPage({ user, onLogin }: { user: User | null; o
     {applications.map((item) => <section className="panel api-application-card" key={item.publicId}>
       <div className="api-application-top"><div><span className="api-reference">{item.publicId}</span><h3>{item.organizationName}</h3><small>ยื่นเมื่อ {new Date(item.createdAt).toLocaleString("th-TH")}</small></div><span className={`api-status ${item.status}`}>{statusLabels[item.status] ?? item.status}</span></div>
       {item.adminNote && <div className="api-admin-note"><strong>ข้อความจากทีมงาน</strong><p>{item.adminNote}</p></div>}
+      {item.status === "need_more_info" && <div className="api-response-box">
+        <strong>ทีมงานขอข้อมูลเพิ่มเติม</strong>
+        {item.applicantResponse && <p>ข้อมูลที่เคยส่ง: {item.applicantResponse}</p>}
+        <textarea rows={3} minLength={30} maxLength={2000} value={responseDrafts[item.publicId] ?? ""} onChange={(e) => setResponseDrafts((previous) => ({ ...previous, [item.publicId]: e.target.value }))} placeholder="กรอกข้อมูลหรือคำชี้แจงเพิ่มเติม อย่างน้อย 30 ตัวอักษร" />
+        <button className="button button-primary button-small" onClick={() => void sendAdditionalInfo(item.publicId)}>ส่งข้อมูลเพิ่มเติม</button>
+      </div>}
       {item.key && <div className="api-key-summary">
         <div className="api-key-heading"><FontAwesomeIcon icon={faKey} /><div><strong>API key สำหรับองค์กร</strong><small>{item.key.prefix}•••••••• · {item.key.revokedAt ? "เพิกถอนแล้ว" : "สถานะพร้อมใช้งาน"}</small></div></div>
         <div className="api-key-facts"><span>{item.key.rateLimitPerMinute} คำขอ/นาที</span><span>{item.key.dailyLimit.toLocaleString("th-TH")} คำขอ/วัน</span><span>หมดอายุ {new Date(item.key.expiresAt).toLocaleDateString("th-TH")}</span></div>
