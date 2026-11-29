@@ -115,6 +115,8 @@ export function RichTextEditor({
 }) {
   const imageInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const [htmlMode, setHtmlMode] = useState(false);
+  const [htmlSource, setHtmlSource] = useState("");
   const editor = useEditor({
     extensions,
     content: value,
@@ -203,6 +205,10 @@ export function RichTextEditor({
         <span className="rich-toolbar-separator"/>
         <ToolbarButton editor={editor} label="เพิ่มรูปภาพ" icon={faImage} onClick={() => imageInput.current?.click()}/>
         <ToolbarButton editor={editor} label="แนบไฟล์" icon={faPaperclip} onClick={() => fileInput.current?.click()}/>
+        <ToolbarButton editor={editor} label="แก้ไข HTML source" icon={faCode} active={htmlMode} onClick={() => {
+          if (!htmlMode) setHtmlSource(editor.getHTML());
+          setHtmlMode((current) => !current);
+        }}/>
         <span className="rich-toolbar-spacer"/>
         <ToolbarButton editor={editor} label="ย้อนกลับ" icon={faUndo} onClick={() => editor.chain().focus().undo().run()}/>
         <ToolbarButton editor={editor} label="ทำซ้ำ" icon={faRedo} onClick={() => editor.chain().focus().redo().run()}/>
@@ -213,8 +219,20 @@ export function RichTextEditor({
       <input ref={fileInput} hidden type="file" accept="application/pdf,.docx,.xlsx,.pptx,.txt" onChange={(event) => {
         const file = event.target.files?.[0]; if (file) void upload(file, false).catch((error) => toast.error(error instanceof Error ? error.message : "แนบไฟล์ไม่สำเร็จ")); event.target.value = "";
       }}/>
-      <EditorContent editor={editor} />
-      <div className="rich-editor-footer">จัดรูปแบบข้อความ แทรกรูปภาพ ตาราง และแนบไฟล์ได้ · เนื้อหาจะถูกตรวจสอบก่อนเผยแพร่</div>
+      {htmlMode && <div className="rich-html-source">
+        <div className="rich-html-source-heading"><strong>HTML source</strong><small>วางหรือแก้ไข HTML ได้ ระบบจะนำเข้าเฉพาะแท็กและรูปแบบที่รองรับ และตัด script / style / embed ที่ไม่อนุญาตออก</small></div>
+        <textarea value={htmlSource} onChange={(event) => setHtmlSource(event.target.value)} spellCheck={false} aria-label="HTML source"/>
+        <div className="rich-html-source-actions">
+          <button type="button" className="button button-outline button-small" onClick={() => { setHtmlSource(editor.getHTML()); }}>โหลดจากเนื้อหาปัจจุบัน</button>
+          <button type="button" className="button button-primary button-small" onClick={() => {
+            editor.commands.setContent(htmlSource);
+            setHtmlMode(false);
+            toast.info("นำเข้า HTML แล้ว กรุณาตรวจสอบรูปแบบก่อนบันทึก");
+          }}>ใช้ HTML นี้</button>
+        </div>
+      </div>}
+      {!htmlMode && <EditorContent editor={editor} />}
+      <div className="rich-editor-footer">จัดรูปแบบเหมือนโปรแกรมเอกสาร หรือวาง HTML source ได้ · ระบบตรวจแท็กและรูปแบบก่อนเผยแพร่</div>
     </div>
   );
 }
