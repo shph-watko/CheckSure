@@ -3,7 +3,7 @@ import { NavLink } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faArrowRight, faBuilding, faCheck, faClipboardCheck, faGaugeHigh,
-  faCode, faCopy, faKey, faLock, faNetworkWired, faRotate,
+  faCopy, faKey, faLock, faNetworkWired, faRotate,
   faShieldHalved, faTrashCan, faTriangleExclamation,
 } from "@fortawesome/free-solid-svg-icons";
 import { toast } from "./notice";
@@ -226,7 +226,6 @@ export default function ApiProgramPage({ user, onLogin }: { user: User | null; o
       <div className="api-hero-copy"><h1>เชื่อมต่อการตรวจสอบ<br />กับระบบของคุณ</h1><p>API สำหรับร้านค้า บริษัท และแพลตฟอร์มที่ต้องการนำสัญญาณรายงานที่ผ่านการตรวจสอบไปใช้ประกอบการประเมินความเสี่ยงอย่างรับผิดชอบ</p>
         <div className="api-hero-meta"><span><FontAwesomeIcon icon={faShieldHalved} /> ตรวจสอบสิทธิ์ทุกคำขอ</span><span><FontAwesomeIcon icon={faKey} /> API key แยกรายองค์กร</span><span><FontAwesomeIcon icon={faGaugeHigh} /> จำกัดอัตราการเรียกใช้</span></div>
       </div>
-      <div className="api-hero-mark"><FontAwesomeIcon icon={faCode} /></div>
     </section>
 
     <div className="api-program-intro">
