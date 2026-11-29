@@ -2,7 +2,7 @@ import { Hono, type Context } from "hono";
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { jwtVerify, createRemoteJWKSet } from "jose";
 import { z } from "zod";
-import type { Env, User } from "./types";
+import type { Env, User, ReportRow } from "./types";
 import { validateRichDocument } from "./rich-content";
 import { deletePushSubscription, processPushQueue, queueNotificationPush, savePushSubscription } from "./push";
 import {
@@ -140,7 +140,7 @@ const pushSubscriptionSchema = z.object({
   keys: z.object({ p256dh: z.string().min(40).max(200), auth: z.string().min(16).max(100) }),
 });
 
-function jsonError(c: Context<{ Bindings: Env }>, message: string, status: 400 | 401 | 403 | 404 | 409 | 413 | 415 | 429 | 500 = 400) {
+function jsonError(c: Context<{ Bindings: Env }>, message: string, status: 400 | 401 | 403 | 404 | 409 | 413 | 415 | 429 | 500 | 503 = 400) {
   return c.json({ error: message }, status);
 }
 
@@ -801,7 +801,7 @@ app.post("/api/me/push-subscriptions", async (c) => {
   const parsed = pushSubscriptionSchema.safeParse(body);
   if (!parsed.success) return jsonError(c, "ข้อมูล subscription ไม่ถูกต้อง");
   try {
-    await savePushSubscription(c.env, user.id, parsed.data, c.req.header("User-Agent") ?? null);
+    await savePushSubscription(c.env, user.id, { ...parsed.data, expirationTime: parsed.data.expirationTime ?? null }, c.req.header("User-Agent") ?? null);
     return c.json({ ok: true });
   } catch (error) {
     return jsonError(c, error instanceof Error ? error.message : "บันทึกอุปกรณ์ไม่สำเร็จ");
@@ -815,7 +815,7 @@ app.delete("/api/me/push-subscriptions", async (c) => {
   try { body = await c.req.json(); } catch { return jsonError(c, "ข้อมูล subscription ไม่ถูกต้อง"); }
   const parsed = pushSubscriptionSchema.safeParse(body);
   if (!parsed.success) return jsonError(c, "ข้อมูล subscription ไม่ถูกต้อง");
-  await deletePushSubscription(c.env, user.id, parsed.data);
+  await deletePushSubscription(c.env, user.id, { ...parsed.data, expirationTime: parsed.data.expirationTime ?? null });
   return c.json({ ok: true });
 });
 
