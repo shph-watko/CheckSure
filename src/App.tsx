@@ -7,11 +7,13 @@ import {
   faCircleCheck, faClock, faDatabase, faFilter, faGaugeHigh, faHouse,
   faMagnifyingGlass, faPenToSquare, faPlus, faRightFromBracket, faShieldHalved,
   faTriangleExclamation, faUser, faUserCheck, faUsers, faXmark, faCloudArrowUp,
-  faLock, faFileLines, faScaleBalanced, faCircleInfo, faPaperPlane,
+  faLock, faFileLines, faScaleBalanced, faCircleInfo, faPaperPlane, faCode,
 } from "@fortawesome/free-solid-svg-icons";
 import { faGoogle } from "@fortawesome/free-brands-svg-icons";
 import { Toaster, toast } from "sonner";
 import { api, type Report, type User } from "./api";
+import ApiProgramPage from "./ApiProgramPage";
+import ApiAdminQueue from "./ApiAdminQueue";
 
 function Icon({ icon, className = "" }: { icon: any; className?: string }) {
   return <FontAwesomeIcon icon={icon} className={className} aria-hidden="true" />;
@@ -75,7 +77,6 @@ function Shell() {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
-  const [mobileNav, setMobileNav] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -128,8 +129,7 @@ function Shell() {
   return (
     <div className="app-shell">
       <header className="topbar">
-        <button className="mobile-menu icon-button" onClick={() => setMobileNav((value) => !value)} aria-label="เปิดเมนู"><Icon icon={mobileNav ? faXmark : faBars} /></button>
-        <NavLink to="/" className="brand" onClick={() => setMobileNav(false)}>
+        <NavLink to="/" className="brand">
           <span className="brand-symbol"><Icon icon={faShieldHalved} /></span>
           <span><strong>CheckSure</strong><small>เช็กชัวร์ ก่อนซื้อ ก่อนขาย</small></span>
         </NavLink>
@@ -153,27 +153,6 @@ function Shell() {
       </header>
 
       <div className="layout-body">
-        <aside className={`sidebar ${mobileNav ? "sidebar-open" : ""}`}>
-          <div className="sidebar-label">เมนูหลัก</div>
-          <nav className="side-nav">
-            {navigation.map((item) => (
-              <NavLink key={item.to} to={item.to} end={item.end} onClick={() => setMobileNav(false)} className={({ isActive }) => `nav-item ${isActive ? "active" : ""}`}>
-                <Icon icon={item.icon} /><span>{item.label}</span>
-              </NavLink>
-            ))}
-          </nav>
-          <div className="sidebar-separator" />
-          <div className="sidebar-label">บัญชีและบริการ</div>
-          <nav className="side-nav">
-            <NavLink to="/account" onClick={() => setMobileNav(false)} className={({ isActive }) => `nav-item ${isActive ? "active" : ""}`}><Icon icon={faUser} /><span>บัญชีของฉัน</span></NavLink>
-            {user?.isAdmin && <NavLink to="/admin" onClick={() => setMobileNav(false)} className={({ isActive }) => `nav-item ${isActive ? "active" : ""}`}><Icon icon={faGaugeHigh} /><span>จัดการระบบ</span><span className="admin-mini">ADMIN</span></NavLink>}
-          </nav>
-          <div className="sidebar-bottom">
-            <div className="sidebar-note-icon"><Icon icon={faLock} /></div>
-            <strong>ข้อมูลของคุณปลอดภัย</strong>
-            <p>หลักฐานจะถูกเก็บเป็นส่วนตัว และเผยแพร่เฉพาะข้อมูลที่ผ่านการตรวจสอบ</p>
-          </div>
-        </aside>
 
         <main className="main-content">
           <Routes>
@@ -186,6 +165,7 @@ function Shell() {
             <Route path="/knowledge" element={<KnowledgePage />} />
             <Route path="/knowledge/:slug" element={<ArticlePage />} />
             <Route path="/account" element={<AccountPage user={user} onLogin={() => setLoginOpen(true)} />} />
+            <Route path="/api-access" element={<ApiProgramPage user={user} onLogin={() => setLoginOpen(true)} />} />
             <Route path="/admin" element={<AdminPage user={user} />} />
             <Route path="*" element={<EmptyState title="ไม่พบหน้าที่ต้องการ" detail="ตรวจสอบ URL หรือกลับไปยังหน้าแรก" />} />
           </Routes>
@@ -196,6 +176,13 @@ function Shell() {
           </footer>
         </main>
       </div>
+      <nav className="app-bottom-nav" aria-label="เมนูหลัก">
+        <NavLink to="/" end className={({ isActive }) => `bottom-nav-item ${isActive ? "active" : ""}`}><Icon icon={faHouse} /><span>หน้าหลัก</span></NavLink>
+        <NavLink to="/check" className={({ isActive }) => `bottom-nav-item ${isActive ? "active" : ""}`}><Icon icon={faMagnifyingGlass} /><span>ตรวจสอบ</span></NavLink>
+        <NavLink to="/report" className={({ isActive }) => `bottom-nav-item bottom-nav-action ${isActive ? "active" : ""}`}><Icon icon={faPenToSquare} /><span>รายงาน</span></NavLink>
+        <NavLink to="/database" className={({ isActive }) => `bottom-nav-item ${isActive ? "active" : ""}`}><Icon icon={faDatabase} /><span>ฐานข้อมูล</span></NavLink>
+        <NavLink to="/api-access" className={({ isActive }) => `bottom-nav-item ${isActive ? "active" : ""}`}><Icon icon={faCode} /><span>API</span></NavLink>
+      </nav>
       <GoogleLoginDialog open={loginOpen} onOpenChange={setLoginOpen} />
       <Toaster position="top-right" richColors closeButton duration={3500} />
     </div>
@@ -501,6 +488,12 @@ function AccountPage({ user, onLogin }: { user: User | null; onLogin: () => void
       <div className="section-heading"><div><div className="eyebrow">SCAM ALERT WATCHLIST</div><h2>ข้อมูลที่ติดตาม</h2></div><button className="button button-outline button-small" onClick={() => setShowAlertForm((value) => !value)}><Icon icon={faPlus} /> เพิ่มข้อมูลติดตาม</button></div>
       {showAlertForm && <form className="panel inline-form" onSubmit={saveAlert}><label className="field"><span>ประเภทข้อมูล</span><select value={alertType} onChange={(event) => setAlertType(event.target.value)}><option value="bank_account">เลขบัญชีธนาคาร</option><option value="phone">เบอร์โทรศัพท์</option><option value="promptpay">พร้อมเพย์</option><option value="seller_name">ชื่อร้านค้า</option><option value="social_url">Social URL</option><option value="website">เว็บไซต์</option></select></label><label className="field"><span>ข้อมูลที่ต้องการติดตาม</span><input value={alertValue} onChange={(event) => setAlertValue(event.target.value)} minLength={3} required /></label><button className="button button-primary" type="submit">บันทึก</button></form>}
       <div className="panel report-list-panel">{alerts.length ? alerts.map((alert) => <div className="report-row" key={alert.id}><div className="report-type-icon"><Icon icon={faBell} /></div><div className="report-row-main"><strong>{alert.masked_value}</strong><p>รายงานที่เผยแพร่ตรงกัน {alert.matching_reports} รายการ</p></div><button className="icon-button danger-icon" onClick={() => void removeAlert(alert.id)} aria-label="ลบรายการติดตาม"><Icon icon={faXmark} /></button></div>) : <EmptyState icon={faBell} title="ยังไม่มีข้อมูลที่ติดตาม" detail="บันทึกเลขบัญชีหรือข้อมูลที่ต้องการกลับมาตรวจสอบได้" />}</div>
+      <div className="section-heading"><div><div className="eyebrow">MORE SERVICES</div><h2>บริการอื่น ๆ</h2></div></div>
+      <div className="account-service-grid">
+        <NavLink to="/appeals" className="account-service-link"><Icon icon={faScaleBalanced} /><span><strong>ชี้แจงและอุทธรณ์</strong><small>ยื่นคำชี้แจงหรือโต้แย้งรายงาน</small></span><Icon icon={faArrowRight} /></NavLink>
+        <NavLink to="/knowledge" className="account-service-link"><Icon icon={faBookOpen} /><span><strong>ข่าวสารและความรู้</strong><small>แนวทางป้องกันภัยซื้อขายออนไลน์</small></span><Icon icon={faArrowRight} /></NavLink>
+        {user.isAdmin && <NavLink to="/admin" className="account-service-link"><Icon icon={faGaugeHigh} /><span><strong>จัดการระบบ</strong><small>ตรวจสอบรายงานและคำร้อง API</small></span><Icon icon={faArrowRight} /></NavLink>}
+      </div>
     </div>
   );
 }
@@ -543,8 +536,12 @@ function AdminPage({ user }: { user: User | null }) {
     <div className="page-stack">
       <PageTitle eyebrow="ADMIN CONSOLE" title="จัดการระบบ" detail="ตรวจสอบรายงาน อุทธรณ์ และติดตามการดำเนินงานของทีม" action={<span className="admin-secure"><Icon icon={faLock} /> ADMIN ACCESS</span>} />
       <div className="admin-stat-grid"><StatCard icon={faClock} label="รายงานรอตรวจสอบ" value={summary?.pendingReports} tone="amber" /><StatCard icon={faScaleBalanced} label="อุทธรณ์ที่รอพิจารณา" value={summary?.pendingAppeals} tone="violet" /><StatCard icon={faCircleCheck} label="รายงานที่เผยแพร่" value={summary?.publishedReports} tone="green" /><StatCard icon={faUsers} label="สมาชิกทั้งหมด" value={summary?.members} tone="blue" /></div>
-      <div className="admin-tabs"><button className={tab === "reports" ? "active" : ""} onClick={() => setTab("reports")}>รายงานที่รอตรวจสอบ <span>{reports.length}</span></button><button className={tab === "appeals" ? "active" : ""} onClick={() => setTab("appeals")}>คำอุทธรณ์ <span>{appeals.length}</span></button></div>
-      {tab === "reports" ? <div className="admin-queue">{reports.length ? reports.map((item) => <div className="panel queue-card" key={item.id}><div className="queue-top"><span className="report-id">{item.publicId}</span><StatusPill status="pending" /></div><h3>{item.subjectRole === "seller" ? "รายงานผู้ขาย" : "รายงานผู้ซื้อ"} · {item.category}</h3><div className="queue-meta"><span>ข้อมูล: {item.subjectValue}</span><span>ผู้รายงาน: {item.reporterEmail}</span><span>หลักฐาน: {item.evidenceCount} ไฟล์</span></div><p className="queue-description">{item.description}</p><button className="button button-primary button-small" onClick={() => { setReviewItem(item); setPublicSummary(""); setModerationNote(""); }}>ตรวจสอบรายงาน <Icon icon={faArrowRight} /></button></div>) : <EmptyState title="ไม่มีรายงานที่รอตรวจสอบ" detail="รายงานใหม่จะแสดงที่นี่เมื่อสมาชิกส่งเข้าระบบ" />}</div> : <div className="admin-queue">{appeals.length ? appeals.map((item) => <div className="panel queue-card" key={item.id}><div className="queue-top"><span className="report-id">{item.publicId}</span><StatusPill status={item.status} /></div><h3>อุทธรณ์รายงาน {item.reportPublicId}</h3><p className="queue-description">{item.explanation}</p><div className="queue-meta"><span>ผู้ยื่น: {item.appellantEmail}</span><span>{new Date(item.createdAt).toLocaleString("th-TH")}</span></div><div className="queue-actions"><button className="button button-primary button-small" onClick={() => void reviewAppeal(item.id, "accepted")}>รับอุทธรณ์ / นำรายงานออก</button><button className="button button-outline button-small" onClick={() => void reviewAppeal(item.id, "rejected")}>ปฏิเสธอุทธรณ์</button><button className="button button-quiet button-small" onClick={() => void reviewAppeal(item.id, "need_more_info")}>ขอข้อมูลเพิ่ม</button></div></div>) : <EmptyState title="ไม่มีคำอุทธรณ์ที่รอพิจารณา" />}</div>}
+      <div className="admin-tabs"><button className={tab === "reports" ? "active" : ""} onClick={() => setTab("reports")}>รายงานที่รอตรวจสอบ <span>{reports.length}</span></button><button className={tab === "appeals" ? "active" : ""} onClick={() => setTab("appeals")}>คำอุทธรณ์ <span>{appeals.length}</span></button><button className={tab === "api" ? "active" : ""} onClick={() => setTab("api")}>คำร้อง API</button></div>
+      {tab === "api" ? <ApiAdminQueue /> : tab === "reports" ? (
+        <div className="admin-queue">{reports.length ? reports.map((item) => <div className="panel queue-card" key={item.id}><div className="queue-top"><span className="report-id">{item.publicId}</span><StatusPill status="pending" /></div><h3>{item.subjectRole === "seller" ? "รายงานผู้ขาย" : "รายงานผู้ซื้อ"} · {item.category}</h3><div className="queue-meta"><span>ข้อมูล: {item.subjectValue}</span><span>ผู้รายงาน: {item.reporterEmail}</span><span>หลักฐาน: {item.evidenceCount} ไฟล์</span></div><p className="queue-description">{item.description}</p><button className="button button-primary button-small" onClick={() => { setReviewItem(item); setPublicSummary(""); setModerationNote(""); }}>ตรวจสอบรายงาน <Icon icon={faArrowRight} /></button></div>) : <EmptyState title="ไม่มีรายงานที่รอตรวจสอบ" detail="รายงานใหม่จะแสดงที่นี่เมื่อสมาชิกส่งเข้าระบบ" />}</div>
+      ) : (
+        <div className="admin-queue">{appeals.length ? appeals.map((item) => <div className="panel queue-card" key={item.id}><div className="queue-top"><span className="report-id">{item.publicId}</span><StatusPill status={item.status} /></div><h3>อุทธรณ์รายงาน {item.reportPublicId}</h3><p className="queue-description">{item.explanation}</p><div className="queue-meta"><span>ผู้ยื่น: {item.appellantEmail}</span><span>{new Date(item.createdAt).toLocaleString("th-TH")}</span></div><div className="queue-actions"><button className="button button-primary button-small" onClick={() => void reviewAppeal(item.id, "accepted")}>รับอุทธรณ์ / นำรายงานออก</button><button className="button button-outline button-small" onClick={() => void reviewAppeal(item.id, "rejected")}>ปฏิเสธอุทธรณ์</button><button className="button button-quiet button-small" onClick={() => void reviewAppeal(item.id, "need_more_info")}>ขอข้อมูลเพิ่ม</button></div></div>) : <EmptyState title="ไม่มีคำอุทธรณ์ที่รอพิจารณา" />}</div>
+      )}
       <Dialog.Root open={Boolean(reviewItem)} onOpenChange={(open) => !open && setReviewItem(null)}>
         <Dialog.Portal><Dialog.Overlay className="dialog-overlay" /><Dialog.Content className="dialog-content review-dialog"><Dialog.Close className="dialog-close" aria-label="ปิด"><Icon icon={faXmark} /></Dialog.Close><Dialog.Title className="dialog-title">ตรวจสอบรายงาน {reviewItem?.publicId}</Dialog.Title><Dialog.Description className="dialog-description">ตรวจสอบข้อเท็จจริงและหลักฐานก่อนพิจารณาเผยแพร่</Dialog.Description>
           {reviewItem && <div className="review-detail"><div><b>ข้อมูลเป้าหมาย:</b> {reviewItem.subjectValue}</div><div><b>หมวดหมู่:</b> {reviewItem.category}</div><div><b>รายละเอียดส่วนตัว:</b><p>{reviewItem.description}</p></div><div><b>ผู้รายงาน:</b> {reviewItem.reporterEmail}</div><div><b>หลักฐาน:</b> {reviewItem.evidenceCount} ไฟล์ <small>ไฟล์จริงต้องเรียกดูผ่าน API ที่มีสิทธิ์ Admin เท่านั้น</small></div></div>}
