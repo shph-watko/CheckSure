@@ -4,13 +4,12 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faArrowRight, faBars, faBell, faBookOpen, faCheck, faChevronDown,
-  faCircleCheck, faClock, faDatabase, faFilter, faGaugeHigh, faHouse,
+  faCircleCheck, faCircleExclamation, faClock, faDatabase, faFilter, faGaugeHigh, faHouse,
   faMagnifyingGlass, faPenToSquare, faPlus, faRightFromBracket, faShieldHalved,
   faTriangleExclamation, faUser, faUserCheck, faUsers, faXmark, faCloudArrowUp,
   faLock, faFileLines, faScaleBalanced, faCircleInfo, faPaperPlane, faCode,
 } from "@fortawesome/free-solid-svg-icons";
 import { faGoogle } from "@fortawesome/free-brands-svg-icons";
-import { faCircleCheck, faCircleExclamation, faCircleInfo, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
 import { toast, type NoticePayload } from "./notice";
 import { api, apiUrl, type Report, type User } from "./api";
 import ApiProgramPage from "./ApiProgramPage";
