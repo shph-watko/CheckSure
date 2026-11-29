@@ -52,7 +52,7 @@ export async function createLookupHash(env: Env, subjectType: string, value: str
 async function encryptionKey(env: Env): Promise<CryptoKey> {
   const raw = fromBase64(env.ENCRYPTION_KEY);
   if (raw.length !== 32) throw new Error("ENCRYPTION_KEY must decode to exactly 32 bytes");
-  return crypto.subtle.importKey("raw", raw as unknown as BufferSource, { name: "AES-GCM", false, ["encrypt", "decrypt"]);
+  return crypto.subtle.importKey("raw", raw as unknown as BufferSource, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
 }
 
 export async function encryptText(env: Env, value: string): Promise<string> {
