@@ -14,6 +14,7 @@ function decodeBase64Url(value: string): Uint8Array {
 export function PushNotificationSettings() {
   const [supported, setSupported] = useState(false);
   const [configured, setConfigured] = useState(false);
+  const [needsRefresh, setNeedsRefresh] = useState(false);
   const [permission, setPermission] = useState<NotificationPermission>("default");
   const [enabled, setEnabled] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -23,13 +24,27 @@ export function PushNotificationSettings() {
     setSupported(available);
     if (!available) return;
     setPermission(Notification.permission);
-    api<{ publicKey: string }>("/api/push/public-key")
-      .then(() => setConfigured(true))
-      .catch(() => setConfigured(false));
-    navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL })
-      .then((registration) => registration.pushManager.getSubscription())
-      .then((subscription) => setEnabled(Boolean(subscription)))
-      .catch(() => setEnabled(false));
+    void (async () => {
+      try {
+        const key = await api<{ publicKey: string }>("/api/push/public-key");
+        setConfigured(Boolean(key.publicKey));
+        const registration = await navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL });
+        const subscription = await registration.pushManager.getSubscription();
+        setEnabled(Boolean(subscription));
+        if (subscription && key.publicKey) {
+          const expected = decodeBase64Url(key.publicKey);
+          const current = subscription.options.applicationServerKey;
+          const actual = current ? new Uint8Array(current) : new Uint8Array();
+          setNeedsRefresh(actual.length !== expected.length || actual.some((byte, index) => byte !== expected[index]));
+        } else {
+          setNeedsRefresh(false);
+        }
+      } catch {
+        setConfigured(false);
+        setEnabled(false);
+        setNeedsRefresh(false);
+      }
+    })();
   }, []);
 
   const enable = useCallback(async () => {
@@ -44,16 +59,28 @@ export function PushNotificationSettings() {
       if (permissionResult !== "granted") throw new Error("คุณยังไม่ได้อนุญาตการแจ้งเตือนจากเบราว์เซอร์");
       const registration = await navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL });
       await navigator.serviceWorker.ready;
+      const expectedKey = decodeBase64Url(key.publicKey);
       let subscription = await registration.pushManager.getSubscription();
+      if (subscription) {
+        const current = subscription.options.applicationServerKey;
+        const actual = current ? new Uint8Array(current) : new Uint8Array();
+        const sameKey = actual.length === expectedKey.length && actual.every((byte, index) => byte === expectedKey[index]);
+        if (!sameKey) {
+          await api("/api/me/push-subscriptions", { method: "DELETE", body: JSON.stringify(subscription.toJSON()) });
+          await subscription.unsubscribe();
+          subscription = null;
+        }
+      }
       if (!subscription) {
         subscription = await registration.pushManager.subscribe({
           userVisibleOnly: true,
-          applicationServerKey: decodeBase64Url(key.publicKey) as BufferSource,
+          applicationServerKey: expectedKey as BufferSource,
         });
       }
       await api("/api/me/push-subscriptions", { method: "POST", body: JSON.stringify(subscription.toJSON()) });
       setEnabled(true);
-      toast.success("เปิดการแจ้งเตือนบนอุปกรณ์นี้แล้ว");
+      setNeedsRefresh(false);
+      toast.success("ลงทะเบียนการแจ้งเตือนบนอุปกรณ์นี้แล้ว ระบบจะส่งแจ้งเตือนที่ยังไม่ได้อ่านให้เครื่องนี้ด้วย");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "เปิดการแจ้งเตือนไม่สำเร็จ");
     } finally {
@@ -87,10 +114,11 @@ export function PushNotificationSettings() {
         <p>{!supported ? "เบราว์เซอร์นี้ไม่รองรับ Web Push หรือไม่ได้เปิดผ่าน HTTPS" : !configured ? "ผู้ดูแลระบบยังไม่ได้ตั้งค่า VAPID keys สำหรับส่ง Web Push" : enabled ? "อุปกรณ์นี้พร้อมรับการแจ้งเตือนเมื่อมีการอัปเดตสถานะหรือข่าวสาร" : permission === "denied" ? "คุณปิดสิทธิ์การแจ้งเตือนในเบราว์เซอร์แล้ว" : "อนุญาตเพื่อรับแจ้งเตือนเมื่อรายงานได้รับการอนุมัติหรือมีข่าวสารใหม่"}</p>
       </div>
     </div>
-    {!supported ? <span className="push-unavailable"><FontAwesomeIcon icon={faCircleInfo}/> ไม่รองรับ</span> : enabled
+    {!supported ? <span className="push-unavailable"><FontAwesomeIcon icon={faCircleInfo}/> ไม่รองรับ</span> : enabled && !needsRefresh
       ? <button className="button button-outline button-small" disabled={busy} onClick={() => void disable()}><FontAwesomeIcon icon={faBellSlash}/> ปิดการแจ้งเตือน</button>
-      : <button className="button button-primary button-small" disabled={busy || permission === "denied" || !configured} onClick={() => void enable()}>{busy ? <FontAwesomeIcon icon={faSpinner} spin/> : <FontAwesomeIcon icon={faBell}/>} เปิดการแจ้งเตือน</button>}
-    {enabled && <span className="push-enabled"><FontAwesomeIcon icon={faCircleCheck}/> เปิดใช้งาน</span>}
+      : <button className="button button-primary button-small" disabled={busy || permission === "denied" || !configured} onClick={() => void enable()}>{busy ? <FontAwesomeIcon icon={faSpinner} spin/> : <FontAwesomeIcon icon={faBell}/>} {needsRefresh ? "อัปเดตกุญแจการแจ้งเตือน" : "เปิดการแจ้งเตือน"}</button>}
+    {enabled && needsRefresh && <span className="push-unavailable">ต้องอัปเดต subscription เพื่อรับแจ้งเตือน</span>}
+    {enabled && !needsRefresh && <span className="push-enabled"><FontAwesomeIcon icon={faCircleCheck}/> เปิดใช้งาน</span>}
   </section>;
 }
 
