@@ -6,7 +6,7 @@ import {
   faCode, faCopy, faKey, faLock, faNetworkWired, faRotate,
   faShieldHalved, faTrashCan, faTriangleExclamation,
 } from "@fortawesome/free-solid-svg-icons";
-import { toast } from "sonner";
+import { toast } from "./notice";
 import { api, API_BASE_URL, type User } from "./api";
 
 type Application = {
