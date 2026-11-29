@@ -241,6 +241,43 @@ function isValidEvidenceFile(file: File, bytes: Uint8Array): boolean {
   return false;
 }
 
+function isAllowedEditorialFile(file: File, bytes: Uint8Array): boolean {
+  if (isValidEvidenceFile(file, bytes)) return true;
+  const type = file.type.toLowerCase();
+  const officeTypes = new Set([
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  ]);
+  if (officeTypes.has(type)) return bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
+  if (type === "text/plain") return !bytes.slice(0, 512).some((byte) => byte === 0);
+  return false;
+}
+
+async function syncContentMedia(
+  env: Env,
+  adminId: string,
+  contentType: "article" | "announcement",
+  contentId: string,
+  mediaIds: string[],
+) {
+  const ids = [...new Set(mediaIds)].slice(0, 50);
+  if (ids.length) {
+    const placeholders = ids.map(() => "?").join(",");
+    const owned = await env.DB.prepare(
+      `SELECT COUNT(*) AS count FROM editorial_media WHERE id IN (${placeholders})`,
+    ).bind(...ids).first<{ count: number }>();
+    if ((owned?.count ?? 0) !== ids.length) throw new Error("พบไฟล์แนบที่ไม่ถูกต้อง");
+  }
+  const statements = [
+    env.DB.prepare("DELETE FROM content_media WHERE content_type = ? AND content_id = ?").bind(contentType, contentId),
+    ...ids.map((mediaId) => env.DB.prepare(
+      "INSERT OR IGNORE INTO content_media (id, media_id, content_type, content_id) VALUES (?, ?, ?, ?)",
+    ).bind(crypto.randomUUID(), mediaId, contentType, contentId)),
+  ];
+  await env.DB.batch(statements);
+}
+
 type ApiKeyAuthorization =
   | { ok: true; keyId: string; scopes: string[] }
   | { ok: false; status: 401 | 403 | 429; message: string };
@@ -1169,6 +1206,118 @@ app.get("/api/admin/audit", async (c) => {
   return c.json({ events: rows.results ?? [] });
 });
 
+app.post("/api/admin/media", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return jsonError(c, "ไม่มีสิทธิ์ใช้งานส่วนผู้ดูแล", 403);
+  const form = await c.req.formData();
+  const file = form.get("file");
+  if (!(file instanceof File)) return jsonError(c, "กรุณาเลือกไฟล์");
+  if (!file.size || file.size > 10 * 1024 * 1024) return jsonError(c, "ไฟล์ต้องมีขนาดไม่เกิน 10 MB", 413);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (!isAllowedEditorialFile(file, bytes)) return jsonError(c, "รองรับเฉพาะ JPG, PNG, WebP, PDF, DOCX, XLSX, PPTX และ TXT", 415);
+  const safeName = file.name.replace(/[^\wก-๙.-]/g, "_").slice(0, 120) || "attachment";
+  const id = crypto.randomUUID();
+  const objectKey = `editorial/${id}`;
+  const digest = await sha256Hex(bytes);
+  await c.env.EVIDENCE_BUCKET.put(objectKey, bytes, {
+    httpMetadata: { contentType: file.type || "application/octet-stream" },
+    customMetadata: { mediaId: id, uploadedBy: admin.id, originalName: safeName },
+  });
+  await c.env.DB.prepare(
+    `INSERT INTO editorial_media (id, object_key, original_name, content_type, byte_size, sha256, uploaded_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).bind(id, objectKey, safeName, file.type || "application/octet-stream", file.size, digest, admin.id).run();
+  await writeAudit(c.env, admin.id, "editorial_media_uploaded", "media", id, { contentType: file.type, size: file.size });
+  return c.json({ media: { id, url: `/api/content/media/${id}`, originalName: safeName, contentType: file.type } }, 201);
+});
+
+app.get("/api/admin/users", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return jsonError(c, "ไม่มีสิทธิ์ใช้งานส่วนผู้ดูแล", 403);
+  const q = (c.req.query("q") ?? "").trim().slice(0, 120);
+  const like = `%${q}%`;
+  const rows = await c.env.DB.prepare(
+    `SELECT id, email, display_name, created_at FROM users
+     WHERE (? = '' OR email LIKE ? OR display_name LIKE ?)
+     ORDER BY display_name COLLATE NOCASE LIMIT 300`,
+  ).bind(q, like, like).all();
+  return c.json({ users: rows.results ?? [] });
+});
+
+app.get("/api/admin/notifications", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return jsonError(c, "ไม่มีสิทธิ์ใช้งานส่วนผู้ดูแล", 403);
+  const rows = await c.env.DB.prepare(
+    `SELECT n.id, n.notification_type, n.title, n.body, n.url_path, n.target_type, n.sent_at, n.created_at,
+      n.image_media_id, (SELECT COUNT(*) FROM notification_recipients nr WHERE nr.notification_id = n.id) AS recipient_count
+     FROM notifications n ORDER BY n.created_at DESC LIMIT 50`,
+  ).all();
+  return c.json({ notifications: rows.results ?? [] });
+});
+
+app.post("/api/admin/notifications", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return jsonError(c, "ไม่มีสิทธิ์ใช้งานส่วนผู้ดูแล", 403);
+  let body: unknown;
+  try { body = await c.req.json(); } catch { return jsonError(c, "รูปแบบข้อมูลไม่ถูกต้อง"); }
+  const parsed = adminNotificationSchema.safeParse(body);
+  if (!parsed.success) return jsonError(c, "ข้อมูลแจ้งเตือนไม่ถูกต้อง");
+  if (parsed.data.targetType === "selected" && parsed.data.userIds.length === 0) return jsonError(c, "กรุณาเลือกผู้รับอย่างน้อยหนึ่งคน");
+  if (parsed.data.urlPath && !parsed.data.urlPath.startsWith("/")) return jsonError(c, "ลิงก์แจ้งเตือนต้องเป็น path ภายในเว็บไซต์");
+  if (parsed.data.imageMediaId) {
+    const image = await c.env.DB.prepare("SELECT id FROM editorial_media WHERE id = ?").bind(parsed.data.imageMediaId).first();
+    if (!image) return jsonError(c, "ไม่พบรูปภาพประกอบการแจ้งเตือน", 404);
+  }
+
+  const notificationId = crypto.randomUUID();
+  let recipients: string[] = [];
+  if (parsed.data.targetType === "all") {
+    const users = await c.env.DB.prepare("SELECT id FROM users ORDER BY created_at ASC").all<{ id: string }>();
+    recipients = (users.results ?? []).map((row) => row.id);
+  } else {
+    const placeholders = parsed.data.userIds.map(() => "?").join(",");
+    const users = await c.env.DB.prepare(`SELECT id FROM users WHERE id IN (${placeholders})`)
+      .bind(...parsed.data.userIds).all<{ id: string }>();
+    recipients = (users.results ?? []).map((row) => row.id);
+    if (recipients.length !== parsed.data.userIds.length) return jsonError(c, "รายชื่อผู้รับบางรายการไม่ถูกต้อง");
+  }
+  if (recipients.length > 5000) return jsonError(c, "จำนวนผู้รับเกินขีดจำกัด กรุณาแบ่งส่งเป็นกลุ่ม", 413);
+
+  const insertRecipients = parsed.data.targetType === "all"
+    ? c.env.DB.prepare("INSERT INTO notification_recipients (notification_id, user_id) SELECT ?, id FROM users").bind(notificationId)
+    : null;
+  const statements = [
+    c.env.DB.prepare(
+      `INSERT INTO notifications (id, notification_type, title, body, url_path, image_media_id, target_type, status, created_by, sent_at)
+       VALUES (?, 'custom', ?, ?, ?, ?, ?, 'sent', ?, datetime('now'))`,
+    ).bind(notificationId, parsed.data.title, parsed.data.body, parsed.data.urlPath ?? null,
+      parsed.data.imageMediaId ?? null, parsed.data.targetType, admin.id),
+    ...(insertRecipients ? [insertRecipients] : recipients.map((userId) =>
+      c.env.DB.prepare("INSERT INTO notification_recipients (notification_id, user_id) VALUES (?, ?)").bind(notificationId, userId))),
+  ];
+  await c.env.DB.batch(statements);
+  const push = await sendPushToUsers(c.env, recipients, {
+    title: parsed.data.title, body: parsed.data.body, url: parsed.data.urlPath ?? "/notifications",
+    notificationId, kind: "custom",
+  });
+  if (parsed.data.imageMediaId) {
+    // The media route checks the recipient row before serving targeted notification images.
+  }
+  await writeAudit(c.env, admin.id, "notification_sent", "notification", notificationId, {
+    targetType: parsed.data.targetType, recipientCount: recipients.length, push,
+  });
+  return c.json({ ok: true, notificationId, recipientCount: recipients.length, push }, 201);
+});
+
+app.get("/api/admin/articles", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return jsonError(c, "ไม่มีสิทธิ์ใช้งานส่วนผู้ดูแล", 403);
+  const rows = await c.env.DB.prepare(
+    "SELECT id, slug, title, summary, category, body_json, body_markdown, is_published, published_at, updated_at FROM articles ORDER BY updated_at DESC LIMIT 200",
+  ).all();
+  return c.json({ articles: rows.results ?? [] });
+});
+
 app.post("/api/admin/articles", async (c) => {
   const admin = await requireAdmin(c);
   if (!admin) return jsonError(c, "ไม่มีสิทธิ์ใช้งานส่วนผู้ดูแล", 403);
@@ -1176,13 +1325,115 @@ app.post("/api/admin/articles", async (c) => {
   try { body = await c.req.json(); } catch { return jsonError(c, "รูปแบบข้อมูลไม่ถูกต้อง"); }
   const parsed = articleSchema.safeParse(body);
   if (!parsed.success) return jsonError(c, "ข้อมูลบทความไม่ถูกต้อง");
+  const rich = validateRichDocument(parsed.data.bodyJson);
+  if (!rich) return jsonError(c, "เนื้อหาบทความไม่ถูกต้องหรือยาวเกินกำหนด");
+  const id = crypto.randomUUID();
   await c.env.DB.prepare(
-    `INSERT INTO articles (id, slug, title, summary, category, body_markdown, is_published, published_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, CASE WHEN ? = 1 THEN datetime('now') ELSE NULL END)`,
-  ).bind(crypto.randomUUID(), parsed.data.slug, parsed.data.title, parsed.data.summary, parsed.data.category,
-    parsed.data.bodyMarkdown, parsed.data.isPublished ? 1 : 0, parsed.data.isPublished ? 1 : 0).run();
-  await writeAudit(c.env, admin.id, "article_created", "article", parsed.data.slug);
-  return c.json({ ok: true }, 201);
+    `INSERT INTO articles (id, slug, title, summary, category, body_markdown, body_json, is_published, published_at)
+     VALUES (?, ?, ?, ?, ?, '', ?, ?, CASE WHEN ? = 1 THEN datetime('now') ELSE NULL END)`,
+  ).bind(id, parsed.data.slug, parsed.data.title, parsed.data.summary, parsed.data.category,
+    JSON.stringify(rich.document), parsed.data.isPublished ? 1 : 0, parsed.data.isPublished ? 1 : 0).run();
+  await syncContentMedia(c.env, admin.id, "article", id, rich.mediaIds);
+  await writeAudit(c.env, admin.id, "article_created", "article", id, { slug: parsed.data.slug, published: parsed.data.isPublished });
+  return c.json({ ok: true, id }, 201);
+});
+
+app.patch("/api/admin/articles/:id", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return jsonError(c, "ไม่มีสิทธิ์ใช้งานส่วนผู้ดูแล", 403);
+  let body: unknown;
+  try { body = await c.req.json(); } catch { return jsonError(c, "รูปแบบข้อมูลไม่ถูกต้อง"); }
+  const parsed = articleSchema.safeParse(body);
+  if (!parsed.success) return jsonError(c, "ข้อมูลบทความไม่ถูกต้อง");
+  const rich = validateRichDocument(parsed.data.bodyJson);
+  if (!rich) return jsonError(c, "เนื้อหาบทความไม่ถูกต้องหรือยาวเกินกำหนด");
+  const id = c.req.param("id");
+  const existing = await c.env.DB.prepare("SELECT id FROM articles WHERE id = ?").bind(id).first();
+  if (!existing) return jsonError(c, "ไม่พบบทความ", 404);
+  await c.env.DB.prepare(
+    `UPDATE articles SET slug = ?, title = ?, summary = ?, category = ?, body_json = ?, is_published = ?,
+     published_at = CASE WHEN ? = 1 THEN COALESCE(published_at, datetime('now')) ELSE NULL END,
+     updated_at = datetime('now') WHERE id = ?`,
+  ).bind(parsed.data.slug, parsed.data.title, parsed.data.summary, parsed.data.category,
+    JSON.stringify(rich.document), parsed.data.isPublished ? 1 : 0, parsed.data.isPublished ? 1 : 0, id).run();
+  await syncContentMedia(c.env, admin.id, "article", id, rich.mediaIds);
+  await writeAudit(c.env, admin.id, "article_updated", "article", id, { published: parsed.data.isPublished });
+  return c.json({ ok: true });
+});
+
+app.delete("/api/admin/articles/:id", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return jsonError(c, "ไม่มีสิทธิ์ใช้งานส่วนผู้ดูแล", 403);
+  const id = c.req.param("id");
+  await c.env.DB.prepare("DELETE FROM articles WHERE id = ?").bind(id).run();
+  await c.env.DB.prepare("DELETE FROM content_media WHERE content_type = 'article' AND content_id = ?").bind(id).run();
+  await writeAudit(c.env, admin.id, "article_deleted", "article", id);
+  return c.json({ ok: true });
+});
+
+app.get("/api/admin/announcements", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return jsonError(c, "ไม่มีสิทธิ์ใช้งานส่วนผู้ดูแล", 403);
+  const rows = await c.env.DB.prepare(
+    "SELECT id, title, summary, body_json, status, starts_at, ends_at, show_on_home, published_at, updated_at FROM announcements ORDER BY updated_at DESC LIMIT 200",
+  ).all();
+  return c.json({ announcements: rows.results ?? [] });
+});
+
+app.post("/api/admin/announcements", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return jsonError(c, "ไม่มีสิทธิ์ใช้งานส่วนผู้ดูแล", 403);
+  let body: unknown;
+  try { body = await c.req.json(); } catch { return jsonError(c, "รูปแบบข้อมูลไม่ถูกต้อง"); }
+  const parsed = announcementSchema.safeParse(body);
+  if (!parsed.success) return jsonError(c, "ข้อมูลประกาศไม่ถูกต้อง");
+  const rich = validateRichDocument(parsed.data.bodyJson);
+  if (!rich) return jsonError(c, "เนื้อหาประกาศไม่ถูกต้อง");
+  if (parsed.data.startsAt && parsed.data.endsAt && parsed.data.endsAt <= parsed.data.startsAt) return jsonError(c, "วันสิ้นสุดต้องอยู่หลังวันเริ่มแสดง");
+  const id = crypto.randomUUID();
+  await c.env.DB.prepare(
+    `INSERT INTO announcements (id, title, summary, body_json, status, starts_at, ends_at, show_on_home, created_by, published_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? = 'published' THEN datetime('now') ELSE NULL END)`,
+  ).bind(id, parsed.data.title, parsed.data.summary, JSON.stringify(rich.document), parsed.data.status,
+    parsed.data.startsAt ?? null, parsed.data.endsAt ?? null, parsed.data.showOnHome ? 1 : 0,
+    admin.id, parsed.data.status).run();
+  await syncContentMedia(c.env, admin.id, "announcement", id, rich.mediaIds);
+  await writeAudit(c.env, admin.id, "announcement_created", "announcement", id, { status: parsed.data.status });
+  return c.json({ ok: true, id }, 201);
+});
+
+app.patch("/api/admin/announcements/:id", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return jsonError(c, "ไม่มีสิทธิ์ใช้งานส่วนผู้ดูแล", 403);
+  let body: unknown;
+  try { body = await c.req.json(); } catch { return jsonError(c, "รูปแบบข้อมูลไม่ถูกต้อง"); }
+  const parsed = announcementSchema.safeParse(body);
+  if (!parsed.success) return jsonError(c, "ข้อมูลประกาศไม่ถูกต้อง");
+  const rich = validateRichDocument(parsed.data.bodyJson);
+  if (!rich) return jsonError(c, "เนื้อหาประกาศไม่ถูกต้อง");
+  if (parsed.data.startsAt && parsed.data.endsAt && parsed.data.endsAt <= parsed.data.startsAt) return jsonError(c, "วันสิ้นสุดต้องอยู่หลังวันเริ่มแสดง");
+  const id = c.req.param("id");
+  const exists = await c.env.DB.prepare("SELECT id FROM announcements WHERE id = ?").bind(id).first();
+  if (!exists) return jsonError(c, "ไม่พบประกาศ", 404);
+  await c.env.DB.prepare(
+    `UPDATE announcements SET title = ?, summary = ?, body_json = ?, status = ?, starts_at = ?, ends_at = ?,
+     show_on_home = ?, published_at = CASE WHEN ? = 'published' THEN COALESCE(published_at, datetime('now')) ELSE NULL END,
+     updated_at = datetime('now') WHERE id = ?`,
+  ).bind(parsed.data.title, parsed.data.summary, JSON.stringify(rich.document), parsed.data.status,
+    parsed.data.startsAt ?? null, parsed.data.endsAt ?? null, parsed.data.showOnHome ? 1 : 0, parsed.data.status, id).run();
+  await syncContentMedia(c.env, admin.id, "announcement", id, rich.mediaIds);
+  await writeAudit(c.env, admin.id, "announcement_updated", "announcement", id, { status: parsed.data.status });
+  return c.json({ ok: true });
+});
+
+app.delete("/api/admin/announcements/:id", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return jsonError(c, "ไม่มีสิทธิ์ใช้งานส่วนผู้ดูแล", 403);
+  const id = c.req.param("id");
+  await c.env.DB.prepare("DELETE FROM announcements WHERE id = ?").bind(id).run();
+  await c.env.DB.prepare("DELETE FROM content_media WHERE content_type = 'announcement' AND content_id = ?").bind(id).run();
+  await writeAudit(c.env, admin.id, "announcement_deleted", "announcement", id);
+  return c.json({ ok: true });
 });
 
 app.notFound((c) => c.json({ error: "ไม่พบ API ที่ร้องขอ" }, 404));
