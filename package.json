@@ -25,7 +25,6 @@
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-router-dom": "^7.9.5",
-    "sonner": "^2.0.7",
     "zod": "^4.1.12"
   },
   "devDependencies": {
