@@ -1,5 +1,5 @@
 :root {
-  font-family: "IBM Plex Sans Thai", sans-serif;
+  font-family: "TH Sarabun PSK", sans-serif;
   color: #1b2c38;
   background: #f3f6f7;
   font-synthesis: none;
@@ -30,7 +30,7 @@ body {
   min-width: 320px;
   background: var(--page);
   color: var(--ink);
-  font: 400 14px/1.7 "IBM Plex Sans Thai", sans-serif;
+  font: 400 14px/1.7 "TH Sarabun PSK", sans-serif;
 }
 button, input, select, textarea { font: inherit; }
 button, a { -webkit-tap-highlight-color: transparent; }
@@ -51,7 +51,7 @@ a { color: inherit; text-decoration: none; }
 .brand-symbol {
   width: 35px; height: 35px; display: grid; place-items: center;
   border: 0; border-radius: 8px; color: #fff; background: var(--navy);
-  font: 600 19px/1 "IBM Plex Sans Thai", sans-serif;
+  font: 600 19px/1 "TH Sarabun PSK", sans-serif;
 }
 .brand strong { display: block; color: #1d3442; font-size: 17px; line-height: 1.15; font-weight: 650; letter-spacing: -.35px; }
 .brand small { display: block; margin-top: 3px; color: #83939b; font-size: 9px; line-height: 1.3; }
@@ -405,7 +405,7 @@ a { color: inherit; text-decoration: none; }
 .api-field input, .api-field select, .api-field textarea {
   width: 100%; min-height: 41px; padding: 9px 11px; border: 1px solid #d7e2e6;
   border-radius: 5px; outline: none; background: #fbfcfc; color: #304954;
-  font: 400 10px/1.7 "IBM Plex Sans Thai", sans-serif;
+  font: 400 10px/1.7 "TH Sarabun PSK", sans-serif;
 }
 .api-field textarea { resize: vertical; min-height: 72px; }
 .api-field input:focus, .api-field select:focus, .api-field textarea:focus { border-color: #66a5a8; box-shadow: 0 0 0 3px rgba(8,127,131,.08); background: #fff; }
@@ -452,7 +452,7 @@ a { color: inherit; text-decoration: none; }
 .api-response-box { display: grid; gap: 8px; margin-top: 13px; padding: 12px; border: 1px solid #dce8eb; border-radius: 5px; background: #f1f7f8; }
 .api-response-box strong { color: #486775; font-size: 9px; }
 .api-response-box p { margin: 0; color: #72858e; font-size: 9px; line-height: 1.7; }
-.api-response-box textarea { width: 100%; min-height: 72px; padding: 9px; border: 1px solid #d6e2e6; border-radius: 5px; background: #fff; color: #405a65; font: 400 10px/1.7 "IBM Plex Sans Thai", sans-serif; resize: vertical; }
+.api-response-box textarea { width: 100%; min-height: 72px; padding: 9px; border: 1px solid #d6e2e6; border-radius: 5px; background: #fff; color: #405a65; font: 400 10px/1.7 "TH Sarabun PSK", sans-serif; resize: vertical; }
 
 /* Centre-screen message dialog built with Radix Dialog, not a toast library. */
 .notice-overlay, .dialog-overlay {
@@ -638,4 +638,256 @@ a { color: inherit; text-decoration: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+
+
+/* TH Sarabun PSK webfont. Source: SarabunConsortium/TH-Sarabun-PSK (SIL OFL 1.1). */
+@font-face {
+  font-family: "TH Sarabun PSK";
+  src: url("https://cdn.jsdelivr.net/gh/SarabunConsortium/TH-Sarabun-PSK@master/THSarabunPSK%20Regular.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "TH Sarabun PSK";
+  src: url("https://cdn.jsdelivr.net/gh/SarabunConsortium/TH-Sarabun-PSK@master/THSarabunPSK%20Bold.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: "TH Sarabun PSK";
+  src: url("https://cdn.jsdelivr.net/gh/SarabunConsortium/TH-Sarabun-PSK@master/THSarabunPSK%20Italic.ttf") format("truetype");
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "TH Sarabun PSK";
+  src: url("https://cdn.jsdelivr.net/gh/SarabunConsortium/TH-Sarabun-PSK@master/THSarabunPSK%20BoldItalic.ttf") format("truetype");
+  font-style: italic;
+  font-weight: 700;
+  font-display: swap;
+}
+
+/* Larger, clearer type scale tuned for TH Sarabun PSK. */
+html, body, button, input, select, textarea {
+  font-family: "TH Sarabun PSK", sans-serif !important;
+}
+body { font-size: 18px; line-height: 1.55; }
+.brand strong { font-size: 21px; }
+.brand small { font-size: 14px; }
+.topbar-tag { font-size: 15px; }
+.user-chip-name { font-size: 15px; }
+.page-title-row h1 { font-size: clamp(31px, 3vw, 39px); }
+.page-title-row p { font-size: 17px; }
+.eyebrow { font-size: 14px; letter-spacing: .5px; }
+.section-heading h2 { font-size: 25px; }
+.muted-text { font-size: 14px; }
+.text-link { font-size: 16px; }
+.button { font-size: 17px; min-height: 44px; }
+.button-small { font-size: 15px; min-height: 36px; }
+.site-footer { font-size: 14px; }
+.hero-kicker { font-size: 14px; letter-spacing: .5px; }
+.hero-copy h1 { font-size: clamp(42px, 5vw, 58px); }
+.hero-copy > p { font-size: 18px; line-height: 1.7; }
+.hero-search input { font-size: 17px; }
+.hero-search button { font-size: 16px; }
+.hero-helper { font-size: 14px; }
+.stat-label { font-size: 16px; }
+.stat-value { font-size: 29px; }
+.step-card strong { font-size: 18px; }
+.step-card p { font-size: 15px; }
+.notice-box strong { font-size: 17px; }
+.notice-box p { font-size: 15px; }
+.report-row-main strong { font-size: 17px; }
+.report-row-main p { font-size: 15px; }
+.report-row-main small, .report-row-meta small { font-size: 13px; }
+.report-id, .status-pill { font-size: 13px; }
+.empty-state strong { font-size: 17px; }
+.empty-state p { font-size: 15px; }
+.loading-state { font-size: 16px; }
+.search-input-wrap input { font-size: 17px; }
+.search-hints { font-size: 14px; }
+.result-banner strong { font-size: 17px; }
+.result-banner p, .gate-card p { font-size: 15px; }
+.gate-card h2 { font-size: 23px; }
+.gate-card small { font-size: 14px; }
+.field { font-size: 16px; }
+.field input, .field select, .field textarea { font-size: 17px; }
+.field-hint { font-size: 14px; }
+.aside-card strong, .choice-card strong { font-size: 17px; }
+.aside-card p, .choice-card span, .form-section-title p { font-size: 14px; }
+.form-section-title strong { font-size: 17px; }
+.upload-zone strong { font-size: 16px; }
+.upload-zone small, .consent-note { font-size: 14px; }
+.article-category { font-size: 14px; }
+.article-content h3 { font-size: 20px; }
+.article-content p { font-size: 15px; }
+.article-detail h1 { font-size: clamp(29px, 4vw, 40px); }
+.article-lead, .article-body { font-size: 17px; }
+.profile-details strong { font-size: 19px; }
+.profile-details span { font-size: 16px; }
+.profile-details small, .verified-label { font-size: 14px; }
+.account-stat span, .account-stat small { font-size: 14px; }
+.account-stat strong { font-size: 28px; }
+.account-service-link strong { font-size: 17px; }
+.account-service-link small { font-size: 14px; }
+.admin-tabs button { font-size: 16px; }
+.queue-card h3 { font-size: 19px; }
+.queue-meta { font-size: 14px; }
+.queue-description { font-size: 16px; }
+.api-hero-kicker { font-size: 14px; letter-spacing: .6px; }
+.api-hero-copy h1 { font-size: clamp(34px, 4.5vw, 48px); }
+.api-hero-copy p { font-size: 17px; }
+.api-hero-meta { font-size: 14px; }
+.api-program-intro h2 { font-size: 27px; }
+.api-program-intro p { font-size: 15px; }
+.api-scope-stamp span, .api-scope-stamp small { font-size: 13px; }
+.api-scope-stamp strong { font-size: 16px; }
+.api-login strong { font-size: 17px; }
+.api-login p { font-size: 14px; }
+.api-application-top h3 { font-size: 20px; }
+.api-application-top small, .api-reference, .api-status { font-size: 14px; }
+.api-admin-note strong { font-size: 15px; }
+.api-admin-note p { font-size: 15px; }
+.api-key-heading strong { font-size: 16px; }
+.api-key-heading small, .api-key-facts { font-size: 14px; }
+.api-once-note, .api-revoked-note { font-size: 14px; }
+.api-secret-reveal > span { font-size: 14px; }
+.api-secret-reveal code { font-size: 15px; }
+.api-application-action strong { font-size: 18px; }
+.api-application-action p { font-size: 14px; }
+.api-form-heading h2 { font-size: 23px; }
+.api-form-heading p { font-size: 14px; }
+.api-form-tag { font-size: 13px; }
+.api-field { font-size: 16px; }
+.api-field input, .api-field select, .api-field textarea { font-size: 16px; }
+.api-field > span small { font-size: 13px; }
+.api-check { font-size: 15px; }
+.api-form-submit p { font-size: 14px; }
+.api-docs-heading h2 { font-size: 23px; }
+.api-docs-heading p { font-size: 14px; }
+.api-docs-method { font-size: 13px; }
+.api-endpoint span { font-size: 12px; }
+.api-endpoint code { font-size: 14px; }
+.api-code { font-size: 13px; }
+.api-docs-foot { font-size: 13px; }
+.api-disclaimer p { font-size: 14px; }
+.api-admin-org h3 { font-size: 18px; }
+.api-admin-org p { font-size: 14px; }
+.api-admin-facts span { font-size: 13px; }
+.api-admin-facts strong { font-size: 15px; }
+.api-admin-description strong, .api-admin-description p { font-size: 15px; }
+.api-admin-links a { font-size: 14px; }
+.api-admin-security { font-size: 13px; }
+.api-response-box strong, .api-response-box p { font-size: 14px; }
+.api-response-box textarea { font-size: 16px; }
+.bottom-nav-item { font-size: 14px; }
+.notice-title { font-size: 25px; }
+.notice-message { font-size: 17px; }
+.dialog-title { font-size: 25px; }
+.dialog-description { font-size: 16px; }
+.google-button { font-size: 17px; }
+.login-footnote { font-size: 14px; }
+
+/* SweetAlert2 centered, application-styled dialogs. */
+.swal2-container {
+  z-index: 10000 !important;
+  padding: 18px !important;
+}
+.swal2-container.swal2-backdrop-show {
+  background: rgba(18, 39, 52, .48) !important;
+  backdrop-filter: blur(4px);
+}
+.swal2-popup.checksure-swal-popup {
+  width: min(410px, calc(100vw - 32px)) !important;
+  padding: 28px 27px 23px !important;
+  border: 1px solid #dce6e9 !important;
+  border-radius: 13px !important;
+  background: #fff !important;
+  box-shadow: 0 22px 65px rgba(16, 42, 55, .22) !important;
+  font-family: "TH Sarabun PSK", sans-serif !important;
+}
+.checksure-swal-popup .swal2-title {
+  margin: 6px 0 0 !important;
+  color: #1b3444 !important;
+  font-size: 29px !important;
+  line-height: 1.2 !important;
+  font-weight: 700 !important;
+}
+.checksure-swal-popup .swal2-html-container {
+  margin: 9px 0 19px !important;
+  color: #667c87 !important;
+  font-size: 19px !important;
+  line-height: 1.45 !important;
+}
+.checksure-swal-popup .swal2-icon.checksure-swal-icon {
+  width: 54px !important;
+  height: 54px !important;
+  margin: 0 auto 9px !important;
+  border: 0 !important;
+  border-radius: 12px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  font-size: 25px !important;
+}
+.checksure-swal-icon svg { width: 26px; height: 26px; }
+.checksure-swal-success { color: #12827b !important; background: #e7f4f1 !important; }
+.checksure-swal-error { color: #b64d4b !important; background: #f9eded !important; }
+.checksure-swal-info { color: #5f7b89 !important; background: #edf3f5 !important; }
+.checksure-swal-warning { color: #a36e31 !important; background: #f8f1e7 !important; }
+.checksure-swal-popup .swal2-actions {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 9px !important;
+  margin: 0 !important;
+}
+.checksure-swal-confirm, .checksure-swal-cancel {
+  min-width: 108px !important;
+  min-height: 42px !important;
+  padding: 5px 20px !important;
+  border: 1px solid transparent !important;
+  border-radius: 7px !important;
+  font: 700 17px/1.2 "TH Sarabun PSK", sans-serif !important;
+  box-shadow: none !important;
+}
+.checksure-swal-confirm { color: #fff !important; background: #087f83 !important; }
+.checksure-swal-confirm:hover { background: #06696d !important; }
+.checksure-swal-cancel { color: #526a76 !important; background: #eef3f5 !important; border-color: #dce6e9 !important; }
+.checksure-swal-cancel:hover { background: #e5edef !important; }
+.checksure-swal-popup .swal2-close {
+  color: #8497a0 !important;
+  font-size: 27px !important;
+  box-shadow: none !important;
+}
+.checksure-swal-popup .swal2-close:hover { color: #274655 !important; background: #f1f6f7 !important; }
+@media (max-width: 580px) {
+  body { font-size: 17px; }
+  .page-title-row h1 { font-size: 30px; }
+  .page-title-row p { font-size: 16px; }
+  .section-heading h2 { font-size: 23px; }
+  .hero-copy h1 { font-size: 38px; }
+  .hero-copy > p { font-size: 16px; }
+  .hero-search input { font-size: 15px; }
+  .hero-search button { font-size: 15px; }
+  .stat-label { font-size: 15px; }
+  .stat-value { font-size: 25px; }
+  .step-card strong { font-size: 17px; }
+  .step-card p { font-size: 14px; }
+  .report-row-main strong { font-size: 16px; }
+  .report-row-main p { font-size: 14px; }
+  .report-row-main small, .report-row-meta small, .status-pill, .report-id { font-size: 12px; }
+  .bottom-nav-item { font-size: 12px; }
+  .api-hero-copy h1 { font-size: 30px; }
+  .api-hero-copy p { font-size: 15px; }
+  .api-form-grid { gap: 11px; }
+  .api-field, .api-field input, .api-field select, .api-field textarea { font-size: 15px; }
+  .api-form-heading h2 { font-size: 21px; }
+  .checksure-swal-popup .swal2-title { font-size: 26px !important; }
+  .checksure-swal-popup .swal2-html-container { font-size: 17px !important; }
+  .checksure-swal-confirm, .checksure-swal-cancel { flex: 1 1 auto; min-width: 0 !important; }
 }
