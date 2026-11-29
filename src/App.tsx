@@ -7,13 +7,16 @@ import {
   faCircleCheck, faCircleExclamation, faClock, faDatabase, faFilter, faGaugeHigh, faHouse,
   faMagnifyingGlass, faPenToSquare, faPlus, faRightFromBracket, faShieldHalved,
   faTriangleExclamation, faUser, faUserCheck, faUsers, faXmark, faCloudArrowUp,
-  faLock, faFileLines, faScaleBalanced, faCircleInfo, faPaperPlane, faCode,
+  faLock, faFileLines, faScaleBalanced, faCircleInfo, faPaperPlane, faCode, faFilePdf,
 } from "@fortawesome/free-solid-svg-icons";
 import { faGoogle } from "@fortawesome/free-brands-svg-icons";
 import { toast } from "./notice";
 import { api, apiUrl, type Report, type User } from "./api";
 import ApiProgramPage from "./ApiProgramPage";
 import ApiAdminQueue from "./ApiAdminQueue";
+import AdminContentManager from "./AdminContentManager";
+import NotificationsPage, { PushNotificationSettings } from "./NotificationsPage";
+import { RichTextViewer } from "./RichTextEditor";
 
 function Icon({ icon, className = "" }: { icon: any; className?: string }) {
   return <FontAwesomeIcon icon={icon} className={className} aria-hidden="true" />;
@@ -166,6 +169,7 @@ function Shell() {
             <Route path="/knowledge" element={<KnowledgePage />} />
             <Route path="/knowledge/:slug" element={<ArticlePage />} />
             <Route path="/account" element={<AccountPage user={user} onLogin={() => setLoginOpen(true)} />} />
+            <Route path="/notifications" element={<NotificationsPage />} />
             <Route path="/api-access" element={<ApiProgramPage user={user} onLogin={() => setLoginOpen(true)} />} />
             <Route path="/admin" element={<AdminPage user={user} />} />
             <Route path="*" element={<EmptyState title="ไม่พบหน้าที่ต้องการ" detail="ตรวจสอบ URL หรือกลับไปยังหน้าแรก" />} />
@@ -190,16 +194,34 @@ function Shell() {
 }
 
 function HomePage() {
+  const [announcements, setAnnouncements] = useState<any[]>([]);
+  const [expandedAnnouncement, setExpandedAnnouncement] = useState<string | null>(null);
   const [stats, setStats] = useState<{ reports: number; sellers: number; buyers: number; latest: Report[] } | null>(null);
   const [query, setQuery] = useState("");
   const navigate = useNavigate();
   useEffect(() => { api<typeof stats>("/api/stats").then((value) => setStats(value)).catch(() => setStats({ reports: 0, sellers: 0, buyers: 0, latest: [] })); }, []);
+  useEffect(() => { api<{ announcements: any[] }>("/api/announcements").then((value) => setAnnouncements(value.announcements)).catch(() => setAnnouncements([])); }, []);
   const submitSearch = (event: FormEvent) => {
     event.preventDefault();
     navigate(`/check?q=${encodeURIComponent(query)}`);
   };
   return (
     <div className="page-stack">
+      {announcements.length > 0 && <section className="home-announcements" aria-label="ประกาศจาก CheckSure">
+        <div className="home-announcements-heading"><span className="home-announcements-label"><Icon icon={faBullhorn}/> ประกาศจาก CheckSure</span><span>{announcements.length} รายการ</span></div>
+        {announcements.map((item) => {
+          let document: any = null;
+          try { document = typeof item.body_json === "string" ? JSON.parse(item.body_json) : item.body_json; } catch { document = null; }
+          const expanded = expandedAnnouncement === item.id;
+          return <article className="home-announcement-item" key={item.id}>
+            <button type="button" className="home-announcement-toggle" onClick={() => setExpandedAnnouncement(expanded ? null : item.id)}>
+              <span><strong>{item.title}</strong>{item.summary && <small>{item.summary}</small>}</span>
+              <Icon icon={expanded ? faChevronDown : faArrowRight}/>
+            </button>
+            {expanded && document && <div className="home-announcement-body"><RichTextViewer content={document}/></div>}
+          </article>;
+        })}
+      </section>}
       <section className="home-intro">
         <div className="hero-copy">
           <div className="hero-kicker">CHECKSURE <span>/</span> ตรวจสอบก่อนทำธุรกรรม</div>
@@ -495,7 +517,15 @@ function DatabasePage() {
   return (
     <div className="page-stack">
       <PageTitle eyebrow="REPORT DATABASE" title="ฐานข้อมูลรายงาน" detail="รายการเหตุการณ์ที่ผ่านการตรวจสอบและได้รับอนุญาตให้เผยแพร่" />
-      <div className="toolbar-panel panel"><div className="filter-label"><Icon icon={faFilter} /> ตัวกรอง</div><div className="segmented-control"><button className={role === "all" ? "selected" : ""} onClick={() => setRole("all")}>ทั้งหมด</button><button className={role === "seller" ? "selected" : ""} onClick={() => setRole("seller")}>ผู้ขาย</button><button className={role === "buyer" ? "selected" : ""} onClick={() => setRole("buyer")}>ผู้ซื้อ</button></div><span className="muted-text">เรียงตามวันที่ล่าสุด</span></div>
+      <div className="toolbar-panel panel">
+        <div className="filter-label"><Icon icon={faFilter} /><span>ตัวกรอง</span></div>
+        <div className="segmented-control" role="group" aria-label="กรองตามประเภทผู้ถูกรายงาน">
+          <button type="button" aria-pressed={role === "all"} className={role === "all" ? "selected" : ""} onClick={() => setRole("all")}>ทั้งหมด</button>
+          <button type="button" aria-pressed={role === "seller"} className={role === "seller" ? "selected" : ""} onClick={() => setRole("seller")}>ผู้ขาย</button>
+          <button type="button" aria-pressed={role === "buyer"} className={role === "buyer" ? "selected" : ""} onClick={() => setRole("buyer")}>ผู้ซื้อ</button>
+        </div>
+        <span className="muted-text filter-sort"><Icon icon={faClock}/> เรียงตามวันที่ล่าสุด</span>
+      </div>
       <div className="panel report-list-panel">{loading ? <div className="loading-state"><span className="spinner" /> กำลังโหลดข้อมูล</div> : reports.length ? reports.map((report) => <ReportListRow key={report.public_id} report={report} />) : <EmptyState title="ยังไม่มีข้อมูลในหมวดนี้" detail="รายงานจะแสดงหลังผ่านการตรวจสอบแล้ว" />}</div>
       <div className="notice-box"><Icon icon={faCircleInfo} /><div><strong>ความหมายของฐานข้อมูลนี้</strong><p>รายการในหน้านี้เป็นรายงานที่ผ่านการพิจารณาให้เผยแพร่ ไม่ใช่คำวินิจฉัยว่าบุคคลใดมีความผิด และผู้ถูกรายงานสามารถยื่นคำชี้แจงหรืออุทธรณ์ได้</p></div></div>
     </div>
@@ -546,8 +576,21 @@ function KnowledgePage() {
 function ArticlePage() {
   const { slug = "" } = useParams();
   const [article, setArticle] = useState<any>(null);
-  useEffect(() => { api<{ article: any }>(`/api/knowledge/${encodeURIComponent(slug)}`).then((result) => setArticle(result.article)).catch(() => setArticle(null)); }, [slug]);
-  return <div className="page-stack"><NavLink to="/knowledge" className="back-link">← กลับไปหน้าความรู้</NavLink>{article ? <article className="panel article-detail"><span className="article-category">{article.category}</span><h1>{article.title}</h1><p className="article-lead">{article.summary}</p><div className="article-body">{String(article.body_markdown).split("\n\n").map((paragraph: string, index: number) => <p key={index}>{paragraph}</p>)}</div></article> : <EmptyState icon={faBookOpen} title="ไม่พบบทความ" />}</div>;
+  useEffect(() => { api<{ article: any }>("/api/knowledge/" + encodeURIComponent(slug)).then((result) => setArticle(result.article)).catch(() => setArticle(null)); }, [slug]);
+  const document = (() => {
+    if (!article?.body_json) return null;
+    try { return typeof article.body_json === "string" ? JSON.parse(article.body_json) : article.body_json; }
+    catch { return null; }
+  })();
+  return <div className="page-stack">
+    <NavLink to="/knowledge" className="back-link">← กลับไปหน้าความรู้</NavLink>
+    {article ? <article className="panel article-detail">
+      <span className="article-category">{article.category}</span>
+      <h1>{article.title}</h1>
+      <p className="article-lead">{article.summary}</p>
+      {document ? <RichTextViewer content={document}/> : <div className="article-body">{String(article.body_markdown ?? "").split("\n\n").map((paragraph: string, index: number) => <p key={index}>{paragraph}</p>)}</div>}
+    </article> : <EmptyState icon={faBookOpen} title="ไม่พบบทความ"/>}
+  </div>;
 }
 
 function AccountPage({ user, onLogin }: { user: User | null; onLogin: () => void }) {
@@ -590,9 +633,11 @@ function AccountPage({ user, onLogin }: { user: User | null; onLogin: () => void
       {showAlertForm && <form className="panel inline-form" onSubmit={saveAlert}><label className="field"><span>ประเภทข้อมูล</span><select value={alertType} onChange={(event) => setAlertType(event.target.value)}><option value="bank_account">เลขบัญชีธนาคาร</option><option value="phone">เบอร์โทรศัพท์</option><option value="promptpay">พร้อมเพย์</option><option value="seller_name">ชื่อร้านค้า</option><option value="social_url">Social URL</option><option value="website">เว็บไซต์</option></select></label><label className="field"><span>ข้อมูลที่ต้องการติดตาม</span><input value={alertValue} onChange={(event) => setAlertValue(event.target.value)} minLength={3} required /></label><button className="button button-primary" type="submit">บันทึก</button></form>}
       <div className="panel report-list-panel">{alerts.length ? alerts.map((alert) => <div className="report-row" key={alert.id}><div className="report-type-icon"><Icon icon={faBell} /></div><div className="report-row-main"><strong>{alert.masked_value}</strong><p>รายงานที่เผยแพร่ตรงกัน {alert.matching_reports} รายการ</p></div><button className="icon-button danger-icon" onClick={() => void removeAlert(alert.id)} aria-label="ลบรายการติดตาม"><Icon icon={faXmark} /></button></div>) : <EmptyState icon={faBell} title="ยังไม่มีข้อมูลที่ติดตาม" detail="บันทึกเลขบัญชีหรือข้อมูลที่ต้องการกลับมาตรวจสอบได้" />}</div>
       <div className="section-heading"><div><div className="eyebrow">MORE SERVICES</div><h2>บริการอื่น ๆ</h2></div></div>
+      <PushNotificationSettings/>
       <div className="account-service-grid">
         <NavLink to="/appeals" className="account-service-link"><Icon icon={faScaleBalanced} /><span><strong>ชี้แจงและอุทธรณ์</strong><small>ยื่นคำชี้แจงหรือโต้แย้งรายงาน</small></span><Icon icon={faArrowRight} /></NavLink>
         <NavLink to="/knowledge" className="account-service-link"><Icon icon={faBookOpen} /><span><strong>ข่าวสารและความรู้</strong><small>แนวทางป้องกันภัยซื้อขายออนไลน์</small></span><Icon icon={faArrowRight} /></NavLink>
+        <NavLink to="/notifications" className="account-service-link"><Icon icon={faBell} /><span><strong>การแจ้งเตือน</strong><small>ติดตามสถานะรายงานและข่าวสาร</small></span><Icon icon={faArrowRight} /></NavLink>
         {user.isAdmin && <NavLink to="/admin" className="account-service-link"><Icon icon={faGaugeHigh} /><span><strong>จัดการระบบ</strong><small>ตรวจสอบรายงานและคำร้อง API</small></span><Icon icon={faArrowRight} /></NavLink>}
       </div>
     </div>
