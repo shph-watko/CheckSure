@@ -815,7 +815,7 @@ app.delete("/api/me/push-subscriptions", async (c) => {
   try { body = await c.req.json(); } catch { return jsonError(c, "ข้อมูล subscription ไม่ถูกต้อง"); }
   const parsed = pushSubscriptionSchema.safeParse(body);
   if (!parsed.success) return jsonError(c, "ข้อมูล subscription ไม่ถูกต้อง");
-  await deletePushSubscription(c.env, parsed.data);
+  await deletePushSubscription(c.env, user.id, parsed.data);
   return c.json({ ok: true });
 });
 
