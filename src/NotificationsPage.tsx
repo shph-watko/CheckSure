@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faBell, faBellSlash, faCircleCheck, faCircleInfo, faSpinner } from "@fortawesome/free-solid-svg-icons";
-import { api } from "./api";
+import { api, apiUrl } from "./api";
 import { toast } from "./notice";
 
 function decodeBase64Url(value: string): Uint8Array {
@@ -133,7 +133,7 @@ export default function NotificationsPage() {
     <PushNotificationSettings/>
     <div className="notification-list">
       {loading ? <div className="panel loading-state">กำลังโหลดการแจ้งเตือน...</div> : items.length ? items.map((item) => <button type="button" key={item.id} className={`notification-item panel ${item.readAt ? "is-read" : "is-unread"}`} onClick={() => void openItem(item)}>
-        {item.imageUrl && <img src={item.imageUrl} alt="" className="notification-item-image" crossOrigin="use-credentials"/>}
+        {item.imageUrl && <img src={apiUrl(item.imageUrl)} alt="" className="notification-item-image" crossOrigin="use-credentials"/>}
         <span className="notification-item-content"><strong>{item.title}</strong><span>{item.body}</span><small>{new Date(item.createdAt).toLocaleString("th-TH")}</small></span>
         {!item.readAt && <span className="notification-unread-dot" aria-label="ยังไม่ได้อ่าน"/>}
       </button>) : <div className="panel"><div className="empty-state"><span className="empty-icon"><FontAwesomeIcon icon={faBell}/></span><strong>ยังไม่มีการแจ้งเตือน</strong><p>เมื่อมีการเปลี่ยนแปลงสถานะรายงานหรือประกาศใหม่ การแจ้งเตือนจะแสดงที่นี่</p></div></div>}
