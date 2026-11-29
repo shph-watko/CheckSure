@@ -14,7 +14,7 @@
     {
       "binding": "DB",
       "database_name": "checksure-db",
-      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID",
+      "database_id": "63634eef-770a-45d3-8eae-9e08b934ab64",
       "migrations_dir": "migrations"
     }
   ],
