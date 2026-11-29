@@ -368,8 +368,8 @@ export default function AdminContentManager({ mode }: { mode: Mode }) {
               <span className="push-delivery-failed"><b>{item.push_failed.toLocaleString("th-TH")}</b> ล้มเหลว</span>
             </div>
             {item.push_total === 0 && <div className="push-delivery-help">ยังไม่มีอุปกรณ์ที่สมัครรับ Web Push ในกลุ่มผู้รับนี้ การแจ้งเตือนยังอยู่ใน Inbox เท่านั้น</div>}
-            {item.push_failed > 0 && <button type="button" className="button button-outline button-small push-retry-button" disabled={retryingId === item.id} onClick={() => void retryPush(item.id)}>
-              <FontAwesomeIcon icon={faRotate}/> {retryingId === item.id ? "กำลังส่งซ้ำ..." : "ส่งซ้ำรายการที่ล้มเหลว"}
+            {(item.push_failed > 0 || item.push_total === 0) && <button type="button" className="button button-outline button-small push-retry-button" disabled={retryingId === item.id} onClick={() => void retryPush(item.id)}>
+              <FontAwesomeIcon icon={faRotate}/> {retryingId === item.id ? "กำลังส่งซ้ำ..." : item.push_total === 0 ? "ส่ง Push ไปยังอุปกรณ์ที่สมัครตอนนี้" : "ส่งซ้ำรายการที่ล้มเหลว"}
             </button>}
           </div>
         </div>)}</div>
