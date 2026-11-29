@@ -1,0 +1,564 @@
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { BrowserRouter, NavLink, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
+import * as Dialog from "@radix-ui/react-dialog";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import {
+  faArrowRight, faBars, faBell, faBookOpen, faCheck, faChevronDown,
+  faCircleCheck, faClock, faDatabase, faFilter, faGaugeHigh, faHouse,
+  faMagnifyingGlass, faPenToSquare, faPlus, faRightFromBracket, faShieldHalved,
+  faTriangleExclamation, faUser, faUserCheck, faUsers, faXmark, faCloudArrowUp,
+  faLock, faFileLines, faScaleBalanced, faCircleInfo, faPaperPlane,
+} from "@fortawesome/free-solid-svg-icons";
+import { faGoogle } from "@fortawesome/free-brands-svg-icons";
+import { Toaster, toast } from "sonner";
+import { api, type Report, type User } from "./api";
+
+function Icon({ icon, className = "" }: { icon: any; className?: string }) {
+  return <FontAwesomeIcon icon={icon} className={className} aria-hidden="true" />;
+}
+
+function GoogleLoginDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (value: boolean) => void }) {
+  return (
+    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="dialog-overlay" />
+        <Dialog.Content className="dialog-content login-dialog">
+          <Dialog.Close className="dialog-close" aria-label="ปิด"><Icon icon={faXmark} /></Dialog.Close>
+          <div className="login-mark"><Icon icon={faShieldHalved} /></div>
+          <Dialog.Title className="dialog-title">เข้าสู่ระบบ CheckSure</Dialog.Title>
+          <Dialog.Description className="dialog-description">
+            ใช้บัญชี Google เพื่อส่งรายงาน ติดตามสถานะ และจัดการข้อมูลของคุณ
+          </Dialog.Description>
+          <a className="google-button" href="/api/auth/google">
+            <Icon icon={faGoogle} />
+            <span>เข้าใช้งานด้วย Google</span>
+          </a>
+          <p className="login-footnote"><Icon icon={faLock} /> ไม่มีการขอหรือจัดเก็บรหัสผ่าน Google ของคุณ</p>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+function StatusPill({ status }: { status?: string }) {
+  const map: Record<string, { label: string; tone: string }> = {
+    published: { label: "เผยแพร่แล้ว", tone: "green" },
+    pending: { label: "รอตรวจสอบ", tone: "amber" },
+    disputed: { label: "อยู่ระหว่างอุทธรณ์", tone: "violet" },
+    rejected: { label: "ไม่ผ่านการพิจารณา", tone: "red" },
+    removed: { label: "นำออกจากระบบ", tone: "muted" },
+    accepted: { label: "รับคำอุทธรณ์", tone: "green" },
+    need_more_info: { label: "ขอข้อมูลเพิ่มเติม", tone: "amber" },
+  };
+  const info = map[status ?? ""] ?? { label: status ?? "ไม่ทราบสถานะ", tone: "muted" };
+  return <span className={`status-pill ${info.tone}`}>{info.label}</span>;
+}
+
+function PageTitle({ eyebrow, title, detail, action }: { eyebrow?: string; title: string; detail?: string; action?: ReactNode }) {
+  return (
+    <div className="page-title-row">
+      <div>
+        {eyebrow && <div className="eyebrow">{eyebrow}</div>}
+        <h1>{title}</h1>
+        {detail && <p>{detail}</p>}
+      </div>
+      {action}
+    </div>
+  );
+}
+
+function EmptyState({ icon = faCircleCheck, title, detail }: { icon?: any; title: string; detail?: string }) {
+  return <div className="empty-state"><div className="empty-icon"><Icon icon={icon} /></div><strong>{title}</strong>{detail && <p>{detail}</p>}</div>;
+}
+
+function Shell() {
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [loginOpen, setLoginOpen] = useState(false);
+  const [mobileNav, setMobileNav] = useState(false);
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const refreshUser = useCallback(async () => {
+    try {
+      const result = await api<{ user: User | null }>("/api/auth/me");
+      setUser(result.user);
+    } catch {
+      setUser(null);
+    } finally {
+      setAuthReady(true);
+    }
+  }, []);
+
+  useEffect(() => { void refreshUser(); }, [refreshUser]);
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (params.get("login") === "success") {
+      toast.success("เข้าสู่ระบบด้วย Google สำเร็จ");
+      void refreshUser();
+      navigate(location.pathname, { replace: true });
+    }
+    const authError = params.get("auth");
+    if (authError) {
+      toast.error(authError === "unverified" ? "บัญชี Google ยังไม่ได้ยืนยันอีเมล" : "ไม่สามารถเข้าสู่ระบบได้ กรุณาลองอีกครั้ง");
+      navigate(location.pathname, { replace: true });
+    }
+  }, [location.pathname, location.search, navigate, refreshUser]);
+
+  const logout = async () => {
+    try {
+      await api("/api/auth/logout", { method: "POST" });
+      setUser(null);
+      toast.success("ออกจากระบบแล้ว");
+      navigate("/");
+    } catch {
+      toast.error("ไม่สามารถออกจากระบบได้");
+    }
+  };
+
+  const navigation = [
+    { to: "/", label: "หน้าแรก", icon: faHouse, end: true },
+    { to: "/check", label: "ตรวจสอบข้อมูล", icon: faMagnifyingGlass },
+    { to: "/report", label: "รายงานเหตุการณ์", icon: faPenToSquare },
+    { to: "/database", label: "ฐานข้อมูลรายงาน", icon: faDatabase },
+    { to: "/appeals", label: "ชี้แจง / อุทธรณ์", icon: faScaleBalanced },
+    { to: "/knowledge", label: "ข่าวสารและความรู้", icon: faBookOpen },
+  ];
+
+  return (
+    <div className="app-shell">
+      <header className="topbar">
+        <button className="mobile-menu icon-button" onClick={() => setMobileNav((value) => !value)} aria-label="เปิดเมนู"><Icon icon={mobileNav ? faXmark : faBars} /></button>
+        <NavLink to="/" className="brand" onClick={() => setMobileNav(false)}>
+          <span className="brand-symbol"><Icon icon={faShieldHalved} /></span>
+          <span><strong>CheckSure</strong><small>เช็กชัวร์ ก่อนซื้อ ก่อนขาย</small></span>
+        </NavLink>
+        <div className="topbar-right">
+          <span className="topbar-tag"><Icon icon={faShieldHalved} /> พื้นที่ตรวจสอบข้อมูลซื้อขาย</span>
+          {user ? (
+            <div className="user-menu">
+              <button className="user-chip" onClick={() => navigate("/account")}>
+                {user.avatar_url ? <img src={user.avatar_url} alt="" /> : <span className="avatar-fallback"><Icon icon={faUser} /></span>}
+                <span className="user-chip-name">{user.display_name}</span>
+                <Icon icon={faChevronDown} className="tiny-icon" />
+              </button>
+              <button className="icon-button logout-button" onClick={logout} aria-label="ออกจากระบบ" title="ออกจากระบบ"><Icon icon={faRightFromBracket} /></button>
+            </div>
+          ) : (
+            <button className="button button-dark button-small" onClick={() => setLoginOpen(true)} disabled={!authReady}>
+              <Icon icon={faGoogle} /> เข้าใช้งาน
+            </button>
+          )}
+        </div>
+      </header>
+
+      <div className="layout-body">
+        <aside className={`sidebar ${mobileNav ? "sidebar-open" : ""}`}>
+          <div className="sidebar-label">เมนูหลัก</div>
+          <nav className="side-nav">
+            {navigation.map((item) => (
+              <NavLink key={item.to} to={item.to} end={item.end} onClick={() => setMobileNav(false)} className={({ isActive }) => `nav-item ${isActive ? "active" : ""}`}>
+                <Icon icon={item.icon} /><span>{item.label}</span>
+              </NavLink>
+            ))}
+          </nav>
+          <div className="sidebar-separator" />
+          <div className="sidebar-label">บัญชีและบริการ</div>
+          <nav className="side-nav">
+            <NavLink to="/account" onClick={() => setMobileNav(false)} className={({ isActive }) => `nav-item ${isActive ? "active" : ""}`}><Icon icon={faUser} /><span>บัญชีของฉัน</span></NavLink>
+            {user?.isAdmin && <NavLink to="/admin" onClick={() => setMobileNav(false)} className={({ isActive }) => `nav-item ${isActive ? "active" : ""}`}><Icon icon={faGaugeHigh} /><span>จัดการระบบ</span><span className="admin-mini">ADMIN</span></NavLink>}
+          </nav>
+          <div className="sidebar-bottom">
+            <div className="sidebar-note-icon"><Icon icon={faLock} /></div>
+            <strong>ข้อมูลของคุณปลอดภัย</strong>
+            <p>หลักฐานจะถูกเก็บเป็นส่วนตัว และเผยแพร่เฉพาะข้อมูลที่ผ่านการตรวจสอบ</p>
+          </div>
+        </aside>
+
+        <main className="main-content">
+          <Routes>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/check" element={<CheckPage onLogin={() => setLoginOpen(true)} user={user} />} />
+            <Route path="/report" element={<ReportPage user={user} onLogin={() => setLoginOpen(true)} />} />
+            <Route path="/database" element={<DatabasePage />} />
+            <Route path="/reports/:publicId" element={<ReportDetailPage />} />
+            <Route path="/appeals" element={<AppealsPage user={user} onLogin={() => setLoginOpen(true)} />} />
+            <Route path="/knowledge" element={<KnowledgePage />} />
+            <Route path="/knowledge/:slug" element={<ArticlePage />} />
+            <Route path="/account" element={<AccountPage user={user} onLogin={() => setLoginOpen(true)} />} />
+            <Route path="/admin" element={<AdminPage user={user} />} />
+            <Route path="*" element={<EmptyState title="ไม่พบหน้าที่ต้องการ" detail="ตรวจสอบ URL หรือกลับไปยังหน้าแรก" />} />
+          </Routes>
+          <footer className="site-footer">
+            <span>© {new Date().getFullYear()} CheckSure</span>
+            <span>เช็กข้อมูลอย่างรอบคอบ ใช้ข้อมูลอย่างเป็นธรรม</span>
+            <a href="mailto:contact@checksure.example">ติดต่อทีมงาน</a>
+          </footer>
+        </main>
+      </div>
+      <GoogleLoginDialog open={loginOpen} onOpenChange={setLoginOpen} />
+      <Toaster position="top-right" richColors closeButton duration={3500} />
+    </div>
+  );
+}
+
+function HomePage() {
+  const [stats, setStats] = useState<{ reports: number; sellers: number; buyers: number; latest: Report[] } | null>(null);
+  const [query, setQuery] = useState("");
+  const navigate = useNavigate();
+  useEffect(() => { api<typeof stats>("/api/stats").then((value) => setStats(value)).catch(() => setStats({ reports: 0, sellers: 0, buyers: 0, latest: [] })); }, []);
+  const submitSearch = (event: FormEvent) => {
+    event.preventDefault();
+    navigate(`/check?q=${encodeURIComponent(query)}`);
+  };
+  return (
+    <div className="page-stack">
+      <section className="hero-panel">
+        <div className="hero-copy">
+          <div className="hero-kicker"><span className="live-dot" /> CHECK BEFORE YOU PAY</div>
+          <h1>เช็กให้ชัวร์<br /><span>ก่อนซื้อ ก่อนขาย</span></h1>
+          <p>ตรวจสอบข้อมูลผู้ซื้อและผู้ขาย พร้อมรายงานเหตุการณ์ซื้อขายออนไลน์ เพื่อช่วยให้ทุกการตัดสินใจรอบคอบขึ้น</p>
+          <form className="hero-search" onSubmit={submitSearch}>
+            <Icon icon={faMagnifyingGlass} />
+            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="ค้นหาเลขบัญชี เบอร์โทร ชื่อร้านค้า..." aria-label="ค้นหาข้อมูล" />
+            <button type="submit" disabled={query.trim().length < 3}>ตรวจสอบ <Icon icon={faArrowRight} /></button>
+          </form>
+          <div className="hero-helper"><Icon icon={faCircleInfo} /> ค้นหาได้โดยไม่ต้องเข้าสู่ระบบ · ผลลัพธ์แสดงเฉพาะรายงานที่ผ่านการตรวจสอบ</div>
+        </div>
+        <div className="hero-visual" aria-hidden="true">
+          <div className="hero-orbit orbit-one" /><div className="hero-orbit orbit-two" />
+          <div className="hero-shield"><Icon icon={faShieldHalved} /></div>
+          <div className="floating-card float-top"><span className="float-icon green"><Icon icon={faCircleCheck} /></span><span><b>Verified review</b><small>ข้อมูลผ่านการตรวจสอบ</small></span></div>
+          <div className="floating-card float-bottom"><span className="float-icon blue"><Icon icon={faShieldHalved} /></span><span><b>Evidence protected</b><small>จัดเก็บหลักฐานอย่างปลอดภัย</small></span></div>
+        </div>
+      </section>
+
+      <div className="section-heading"><div><div className="eyebrow">OVERVIEW</div><h2>ภาพรวมฐานข้อมูล</h2></div><span className="muted-text">นับเฉพาะรายงานที่ผ่านการตรวจสอบแล้ว</span></div>
+      <div className="stats-grid">
+        <StatCard icon={faDatabase} label="รายงานที่เผยแพร่" value={stats?.reports} tone="green" />
+        <StatCard icon={faUsers} label="รายงานเกี่ยวกับผู้ขาย" value={stats?.sellers} tone="blue" />
+        <StatCard icon={faUserCheck} label="รายงานเกี่ยวกับผู้ซื้อ" value={stats?.buyers} tone="amber" />
+      </div>
+
+      <div className="section-heading"><div><div className="eyebrow">LATEST REPORTS</div><h2>รายงานล่าสุด</h2></div><NavLink className="text-link" to="/database">ดูฐานข้อมูลทั้งหมด <Icon icon={faArrowRight} /></NavLink></div>
+      <div className="panel report-list-panel">
+        {stats?.latest?.length ? stats.latest.map((report) => <ReportListRow key={report.public_id} report={report} />) : <EmptyState title="ยังไม่มีรายงานที่เผยแพร่" detail="รายงานใหม่จะปรากฏหลังผ่านกระบวนการตรวจสอบ" />}
+      </div>
+
+      <div className="section-heading"><div><div className="eyebrow">HOW IT WORKS</div><h2>ใช้งาน CheckSure อย่างไร</h2></div></div>
+      <div className="steps-grid">
+        <StepCard number="01" icon={faMagnifyingGlass} title="ตรวจสอบก่อน" detail="ค้นหาข้อมูลผู้ซื้อหรือผู้ขายก่อนเริ่มทำธุรกรรม" />
+        <StepCard number="02" icon={faCircleCheck} title="ส่งรายงานเมื่อพบปัญหา" detail="แนบรายละเอียดและหลักฐานเพื่อให้ทีมงานพิจารณา" />
+        <StepCard number="03" icon={faShieldHalved} title="เผยแพร่อย่างเป็นธรรม" detail="ข้อมูลจะแสดงต่อสาธารณะหลังผ่านการกลั่นกรองเท่านั้น" />
+      </div>
+      <div className="notice-box"><Icon icon={faTriangleExclamation} /><div><strong>ข้อควรทราบเกี่ยวกับผลการค้นหา</strong><p>การไม่พบรายงานไม่ได้ยืนยันว่าบุคคลหรือร้านค้านั้นปลอดภัย และรายงานที่เผยแพร่เป็นข้อมูลประกอบการตัดสินใจ ไม่ใช่คำตัดสินทางกฎหมาย</p></div></div>
+    </div>
+  );
+}
+
+function StatCard({ icon, label, value, tone }: { icon: any; label: string; value?: number; tone: string }) {
+  return <div className="stat-card"><div className={`stat-icon ${tone}`}><Icon icon={icon} /></div><div><div className="stat-label">{label}</div><div className="stat-value">{value === undefined ? "—" : value.toLocaleString("th-TH")}</div></div></div>;
+}
+
+function StepCard({ number, icon, title, detail }: { number: string; icon: any; title: string; detail: string }) {
+  return <div className="step-card"><div className="step-top"><span>{number}</span><Icon icon={icon} /></div><strong>{title}</strong><p>{detail}</p></div>;
+}
+
+function ReportListRow({ report }: { report: Report }) {
+  const navigate = useNavigate();
+  return <button type="button" className="report-row report-row-button" onClick={() => navigate(`/reports/${report.public_id}`)}><div className="report-type-icon"><Icon icon={report.subject_role === "seller" ? faUsers : faUserCheck} /></div><div className="report-row-main"><div className="report-row-title"><strong>{report.masked_value ?? "ข้อมูลถูกปกปิด"}</strong><span className="report-id">{report.public_id}</span></div><p>{report.category}</p><small>{report.public_summary || "รายงานผ่านการตรวจสอบแล้ว"}</small></div><div className="report-row-meta"><StatusPill status="published" /><small>{new Date(report.created_at).toLocaleDateString("th-TH")}</small></div></button>;
+}
+
+function ReportDetailPage() {
+  const { publicId = "" } = useParams();
+  const [detail, setDetail] = useState<any>(null);
+  const [notFound, setNotFound] = useState(false);
+  useEffect(() => {
+    api<{ report: any; relatedPublishedReports: number }>(`/api/reports/${encodeURIComponent(publicId)}`)
+      .then((result) => setDetail(result)).catch(() => setNotFound(true));
+  }, [publicId]);
+  return <div className="page-stack"><NavLink to="/database" className="back-link">← กลับไปฐานข้อมูลรายงาน</NavLink>{detail ? <div className="panel report-detail-panel"><div className="report-detail-top"><div><span className="eyebrow">PUBLISHED REPORT</span><h1>{detail.report.public_id}</h1><p>รายงานที่ผ่านการตรวจสอบและอนุญาตให้เผยแพร่</p></div><StatusPill status="published" /></div><div className="detail-facts"><div><span>ประเภทผู้ถูกรายงาน</span><strong>{detail.report.subject_role === "seller" ? "ผู้ขาย" : "ผู้ซื้อ"}</strong></div><div><span>ข้อมูลที่ค้นพบ</span><strong>{detail.report.masked_value || "ปกปิดข้อมูล"}</strong></div><div><span>หมวดหมู่เหตุการณ์</span><strong>{detail.report.category}</strong></div><div><span>วันที่รับรายงาน</span><strong>{new Date(detail.report.created_at).toLocaleDateString("th-TH")}</strong></div><div><span>จำนวนรายงานที่เผยแพร่ตรงกัน</span><strong>{detail.relatedPublishedReports}</strong></div><div><span>มูลค่าความเสียหายที่แจ้ง</span><strong>{detail.report.loss_amount ? `${Number(detail.report.loss_amount).toLocaleString("th-TH")} บาท` : "ไม่ได้ระบุ"}</strong></div></div><div className="public-summary"><h2>สรุปข้อมูลที่ผ่านการตรวจสอบ</h2><p>{detail.report.public_summary}</p></div><div className="notice-box"><Icon icon={faCircleInfo} /><div><strong>ข้อมูลนี้เป็นข้อมูลประกอบการตัดสินใจ</strong><p>รายงานไม่ใช่คำตัดสินทางกฎหมาย ผู้เกี่ยวข้องสามารถยื่นคำชี้แจงหรืออุทธรณ์เพื่อขอทบทวนได้</p></div></div><div className="detail-actions"><NavLink to="/appeals" className="button button-outline">ชี้แจง / อุทธรณ์</NavLink><NavLink to="/check" className="button button-primary">ตรวจสอบข้อมูลอื่น <Icon icon={faArrowRight} /></NavLink></div></div> : notFound ? <EmptyState title="ไม่พบรายงานนี้" detail="รายงานอาจยังไม่ผ่านการตรวจสอบ ถูกนำออก หรือไม่มีอยู่ในฐานข้อมูลสาธารณะ" /> : <div className="loading-state"><span className="spinner" /> กำลังโหลดรายงาน</div>}</div>;
+}
+
+function CheckPage({ onLogin, user }: { onLogin: () => void; user: User | null }) {
+  const [query, setQuery] = useState(new URLSearchParams(window.location.search).get("q") ?? "");
+  const [results, setResults] = useState<Report[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [searched, setSearched] = useState(false);
+  const search = async (event?: FormEvent) => {
+    event?.preventDefault();
+    if (query.trim().length < 3) { toast.error("กรุณากรอกข้อมูลอย่างน้อย 3 ตัวอักษร"); return; }
+    setLoading(true); setSearched(true);
+    try {
+      const data = await api<{ results: Report[] }>(`/api/reports/search?q=${encodeURIComponent(query.trim())}`);
+      setResults(data.results);
+    } catch (error) { toast.error(error instanceof Error ? error.message : "ค้นหาไม่สำเร็จ"); setResults([]); }
+    finally { setLoading(false); }
+  };
+  useEffect(() => { if (new URLSearchParams(window.location.search).get("q")) void search(); }, []);
+  return (
+    <div className="page-stack">
+      <PageTitle eyebrow="CHECK INFORMATION" title="ตรวจสอบข้อมูล" detail="ค้นหาข้อมูลที่เกี่ยวข้องกับรายงานที่ผ่านการตรวจสอบแล้ว" />
+      <div className="search-panel panel">
+        <form className="search-form" onSubmit={search}>
+          <div className="search-input-wrap"><Icon icon={faMagnifyingGlass} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="เลขบัญชี เบอร์โทร ชื่อร้านค้า หรือ URL" aria-label="ข้อมูลสำหรับค้นหา" /></div>
+          <button type="submit" className="button button-primary" disabled={loading}>{loading ? <span className="spinner" /> : <Icon icon={faMagnifyingGlass} />} ตรวจสอบข้อมูล</button>
+        </form>
+        <div className="search-hints"><span>ตัวอย่างประเภทข้อมูล</span><span>เลขบัญชีธนาคาร</span><span>เบอร์โทรศัพท์</span><span>ชื่อร้านค้า</span><span>Facebook / Instagram / TikTok</span></div>
+      </div>
+      {searched && !loading && results?.length === 0 && <div className="result-banner neutral"><Icon icon={faCircleInfo} /><div><strong>ไม่พบรายงานที่เผยแพร่ตรงกับข้อมูลนี้</strong><p>ไม่ได้หมายความว่าข้อมูลนี้ปลอดภัยหรือไม่เคยมีปัญหา รายงานที่อยู่ระหว่างตรวจสอบจะไม่แสดงต่อสาธารณะ</p></div></div>}
+      {results && results.length > 0 && <div className="results-section"><div className="section-heading"><div><div className="eyebrow">SEARCH RESULTS</div><h2>พบ {results.length} รายการที่เผยแพร่</h2></div></div><div className="panel report-list-panel">{results.map((item) => <ReportListRow key={item.public_id} report={item} />)}</div></div>}
+      <div className="notice-box"><Icon icon={faLock} /><div><strong>การปกป้องข้อมูลส่วนบุคคล</strong><p>CheckSure ใช้การค้นหาแบบจับคู่ข้อมูล และแสดงข้อมูลส่วนบุคคลในรูปแบบปกปิดบางส่วน ไม่เปิดเผยหลักฐานดิบต่อสาธารณะ</p></div></div>
+    </div>
+  );
+}
+
+function LoginGate({ onLogin, title, detail }: { onLogin: () => void; title: string; detail: string }) {
+  return <div className="gate-card panel"><div className="gate-icon"><Icon icon={faLock} /></div><h2>{title}</h2><p>{detail}</p><button className="button button-dark" onClick={onLogin}><Icon icon={faGoogle} /> เข้าใช้งานด้วย Google</button><small>รองรับเฉพาะบัญชี Google เท่านั้น</small></div>;
+}
+
+function ReportPage({ user, onLogin }: { user: User | null; onLogin: () => void }) {
+  const [form, setForm] = useState({ subjectRole: "seller", category: "ไม่ส่งสินค้า / ไม่ชำระเงิน", subjectType: "bank_account", subjectValue: "", description: "", lossAmount: "", occurredOn: "" });
+  const [file, setFile] = useState<File | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const set = (key: keyof typeof form, value: string) => setForm((current) => ({ ...current, [key]: value }));
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!user) { onLogin(); return; }
+    setSubmitting(true);
+    try {
+      const result = await api<{ publicId: string; message: string }>("/api/reports", {
+        method: "POST",
+        body: JSON.stringify({
+          subjectRole: form.subjectRole,
+          category: form.category,
+          subjectType: form.subjectType,
+          subjectValue: form.subjectValue,
+          description: form.description,
+          lossAmount: form.lossAmount ? Number(form.lossAmount) : null,
+          occurredOn: form.occurredOn || null,
+        }),
+      });
+      if (file) {
+        const data = new FormData(); data.append("file", file);
+        await api(`/api/reports/${result.publicId}/evidence`, { method: "POST", body: data });
+      }
+      toast.success(`ส่งรายงาน ${result.publicId} สำเร็จ`);
+      setForm({ subjectRole: "seller", category: "ไม่ส่งสินค้า / ไม่ชำระเงิน", subjectType: "bank_account", subjectValue: "", description: "", lossAmount: "", occurredOn: "" });
+      setFile(null);
+    } catch (error) { toast.error(error instanceof Error ? error.message : "ส่งรายงานไม่สำเร็จ"); }
+    finally { setSubmitting(false); }
+  };
+  if (!user) return <div className="page-stack"><PageTitle eyebrow="SUBMIT A REPORT" title="รายงานเหตุการณ์" detail="ช่วยให้ชุมชนซื้อขายออนไลน์มีข้อมูลประกอบการตัดสินใจ" /><LoginGate onLogin={onLogin} title="เข้าสู่ระบบก่อนส่งรายงาน" detail="ใช้บัญชี Google เพื่อส่งรายงาน แนบหลักฐาน และติดตามผลการตรวจสอบ" /></div>;
+  return (
+    <div className="page-stack">
+      <PageTitle eyebrow="SUBMIT A REPORT" title="รายงานเหตุการณ์" detail="กรอกรายละเอียดตามข้อเท็จจริงและแนบหลักฐานที่เกี่ยวข้อง" />
+      <div className="form-layout">
+        <form className="panel form-panel" onSubmit={submit}>
+          <div className="form-section-title"><span className="form-step">01</span><div><strong>ประเภทผู้ถูกรายงาน</strong><p>เลือกบุคคลหรือฝ่ายที่เกี่ยวข้องกับเหตุการณ์</p></div></div>
+          <div className="choice-grid">
+            <button type="button" onClick={() => set("subjectRole", "seller")} className={`choice-card ${form.subjectRole === "seller" ? "selected" : ""}`}><Icon icon={faUsers} /><strong>ผู้ขาย</strong><span>ร้านค้า / ผู้จำหน่ายสินค้า</span></button>
+            <button type="button" onClick={() => set("subjectRole", "buyer")} className={`choice-card ${form.subjectRole === "buyer" ? "selected" : ""}`}><Icon icon={faUserCheck} /><strong>ผู้ซื้อ</strong><span>ลูกค้า / ผู้สั่งซื้อสินค้า</span></button>
+          </div>
+          <div className="form-section-title"><span className="form-step">02</span><div><strong>ข้อมูลที่ต้องการให้ตรวจสอบ</strong><p>กรอกข้อมูลที่เกี่ยวข้องอย่างน้อยหนึ่งรายการ</p></div></div>
+          <div className="field-grid">
+            <label className="field"><span>ประเภทข้อมูล <b>*</b></span><select value={form.subjectType} onChange={(event) => set("subjectType", event.target.value)}><option value="bank_account">เลขบัญชีธนาคาร</option><option value="phone">เบอร์โทรศัพท์</option><option value="promptpay">หมายเลขพร้อมเพย์</option><option value="seller_name">ชื่อบุคคล / ชื่อร้านค้า</option><option value="social_url">Facebook / Instagram / TikTok URL</option><option value="website">เว็บไซต์</option><option value="other">อื่น ๆ</option></select></label>
+            <label className="field"><span>ข้อมูลสำหรับตรวจสอบ <b>*</b></span><input value={form.subjectValue} onChange={(event) => set("subjectValue", event.target.value)} required minLength={3} maxLength={180} placeholder="ระบุข้อมูลที่ต้องการรายงาน" /></label>
+            <label className="field full"><span>ลักษณะเหตุการณ์ <b>*</b></span><select value={form.category} onChange={(event) => set("category", event.target.value)}><option>ไม่ส่งสินค้า / ไม่ชำระเงิน</option><option>ส่งสินค้าไม่ตรงปก</option><option>สินค้าปลอม / ไม่ตรงรายละเอียด</option><option>ปลอมสลิป / แจ้งโอนเท็จ</option><option>เรียกเก็บเงินเพิ่ม / หลอกโอนซ้ำ</option><option>ปิดร้าน / ติดต่อไม่ได้</option><option>ข่มขู่ / กลั่นแกล้ง</option><option>อื่น ๆ</option></select></label>
+          </div>
+          <div className="form-section-title"><span className="form-step">03</span><div><strong>รายละเอียดเหตุการณ์</strong><p>ระบุลำดับเหตุการณ์ให้ชัดเจน หลีกเลี่ยงการใส่ข้อมูลส่วนตัวของบุคคลอื่น</p></div></div>
+          <label className="field"><span>รายละเอียด <b>*</b></span><textarea rows={6} value={form.description} onChange={(event) => set("description", event.target.value)} minLength={30} maxLength={5000} required placeholder="อธิบายสิ่งที่เกิดขึ้น วันที่ติดต่อ การชำระเงิน และผลกระทบที่เกิดขึ้น (อย่างน้อย 30 ตัวอักษร)" /><small className="field-hint">{form.description.length}/5,000 ตัวอักษร · ข้อมูลส่วนนี้จะถูกเก็บเป็นความลับระหว่างการตรวจสอบ</small></label>
+          <div className="field-grid compact-grid">
+            <label className="field"><span>มูลค่าความเสียหาย (บาท)</span><input type="number" min="0" max="100000000" value={form.lossAmount} onChange={(event) => set("lossAmount", event.target.value)} placeholder="เช่น 1500" /></label>
+            <label className="field"><span>วันที่เกิดเหตุ</span><input type="date" value={form.occurredOn} onChange={(event) => set("occurredOn", event.target.value)} /></label>
+          </div>
+          <div className="form-section-title"><span className="form-step">04</span><div><strong>แนบหลักฐาน</strong><p>รองรับ JPG, PNG, WebP และ PDF ขนาดไม่เกิน 8 MB ต่อไฟล์</p></div></div>
+          <label className="upload-zone">
+            <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
+            <span className="upload-icon"><Icon icon={faCloudArrowUp} /></span>
+            <strong>{file ? file.name : "เลือกไฟล์หลักฐาน"}</strong>
+            <small>{file ? `${(file.size / 1024 / 1024).toFixed(2)} MB` : "ลากไฟล์มาวางหรือคลิกเพื่อเลือกไฟล์"}</small>
+            {file && <button type="button" className="remove-file" onClick={(event) => { event.preventDefault(); setFile(null); }}>นำไฟล์ออก</button>}
+          </label>
+          <div className="consent-note"><Icon icon={faCircleInfo} /><span>การส่งรายงานไม่ได้ทำให้ข้อมูลถูกเผยแพร่ทันที ทีมงานจะตรวจสอบข้อเท็จจริงและปกปิดข้อมูลส่วนบุคคลก่อนพิจารณาเผยแพร่</span></div>
+          <button className="button button-primary submit-button" type="submit" disabled={submitting}>{submitting ? <span className="spinner" /> : <Icon icon={faPaperPlane} />} ส่งรายงานเพื่อให้ตรวจสอบ</button>
+        </form>
+        <aside className="form-aside">
+          <div className="aside-card"><Icon icon={faShieldHalved} /><strong>หลักฐานของคุณเป็นส่วนตัว</strong><p>ไฟล์หลักฐานจะอยู่ในพื้นที่จัดเก็บแบบ private และเข้าถึงได้เฉพาะผู้มีสิทธิ์</p></div>
+          <div className="aside-card"><Icon icon={faScaleBalanced} /><strong>รายงานอย่างเป็นธรรม</strong><p>กรุณารายงานเฉพาะเหตุการณ์ที่เกิดขึ้นจริง และใช้ถ้อยคำตามข้อเท็จจริง</p></div>
+          <div className="aside-card"><Icon icon={faClock} /><strong>ขั้นตอนการตรวจสอบ</strong><p>หลังส่งรายงาน สถานะจะเป็น “รอตรวจสอบ” และสามารถติดตามได้ที่บัญชีของฉัน</p></div>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function DatabasePage() {
+  const [reports, setReports] = useState<Report[]>([]);
+  const [role, setRole] = useState("all");
+  const [loading, setLoading] = useState(true);
+  const load = useCallback(async () => {
+    setLoading(true);
+    try { const result = await api<{ reports: Report[] }>(`/api/reports?limit=50${role === "all" ? "" : `&role=${role}`}`); setReports(result.reports); }
+    catch (error) { toast.error(error instanceof Error ? error.message : "โหลดข้อมูลไม่สำเร็จ"); }
+    finally { setLoading(false); }
+  }, [role]);
+  useEffect(() => { void load(); }, [load]);
+  return (
+    <div className="page-stack">
+      <PageTitle eyebrow="REPORT DATABASE" title="ฐานข้อมูลรายงาน" detail="รายการเหตุการณ์ที่ผ่านการตรวจสอบและได้รับอนุญาตให้เผยแพร่" />
+      <div className="toolbar-panel panel"><div className="filter-label"><Icon icon={faFilter} /> ตัวกรอง</div><div className="segmented-control"><button className={role === "all" ? "selected" : ""} onClick={() => setRole("all")}>ทั้งหมด</button><button className={role === "seller" ? "selected" : ""} onClick={() => setRole("seller")}>ผู้ขาย</button><button className={role === "buyer" ? "selected" : ""} onClick={() => setRole("buyer")}>ผู้ซื้อ</button></div><span className="muted-text">เรียงตามวันที่ล่าสุด</span></div>
+      <div className="panel report-list-panel">{loading ? <div className="loading-state"><span className="spinner" /> กำลังโหลดข้อมูล</div> : reports.length ? reports.map((report) => <ReportListRow key={report.public_id} report={report} />) : <EmptyState title="ยังไม่มีข้อมูลในหมวดนี้" detail="รายงานจะแสดงหลังผ่านการตรวจสอบแล้ว" />}</div>
+      <div className="notice-box"><Icon icon={faCircleInfo} /><div><strong>ความหมายของฐานข้อมูลนี้</strong><p>รายการในหน้านี้เป็นรายงานที่ผ่านการพิจารณาให้เผยแพร่ ไม่ใช่คำวินิจฉัยว่าบุคคลใดมีความผิด และผู้ถูกรายงานสามารถยื่นคำชี้แจงหรืออุทธรณ์ได้</p></div></div>
+    </div>
+  );
+}
+
+function AppealsPage({ user, onLogin }: { user: User | null; onLogin: () => void }) {
+  const [publicId, setPublicId] = useState("");
+  const [explanation, setExplanation] = useState("");
+  const [busy, setBusy] = useState(false);
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!user) { onLogin(); return; }
+    setBusy(true);
+    try {
+      const result = await api<{ publicId: string }>(`/api/reports/${encodeURIComponent(publicId.trim())}/appeals`, { method: "POST", body: JSON.stringify({ explanation }) });
+      toast.success(`ส่งคำอุทธรณ์ ${result.publicId} แล้ว`); setPublicId(""); setExplanation("");
+    } catch (error) { toast.error(error instanceof Error ? error.message : "ส่งคำอุทธรณ์ไม่สำเร็จ"); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="page-stack">
+      <PageTitle eyebrow="RESPONSE & APPEAL" title="ชี้แจง / อุทธรณ์" detail="ช่องทางให้ผู้เกี่ยวข้องชี้แจงข้อมูลหรือขอทบทวนรายงาน" />
+      {!user ? <LoginGate onLogin={onLogin} title="เข้าสู่ระบบเพื่อยื่นคำชี้แจง" detail="ใช้บัญชี Google เพื่อยื่นอุทธรณ์และติดตามผลการพิจารณา" /> : (
+        <div className="form-layout">
+          <form className="panel form-panel" onSubmit={submit}>
+            <div className="form-section-title"><span className="form-step">01</span><div><strong>ระบุหมายเลขรายงาน</strong><p>กรอกหมายเลขรายงานที่ต้องการชี้แจง เช่น CS-20261129-ABC123</p></div></div>
+            <label className="field"><span>หมายเลขรายงาน <b>*</b></span><input required value={publicId} onChange={(event) => setPublicId(event.target.value.toUpperCase())} placeholder="CS-YYYYMMDD-XXXXXX" /></label>
+            <div className="form-section-title"><span className="form-step">02</span><div><strong>รายละเอียดคำชี้แจง</strong><p>อธิบายข้อเท็จจริงและเหตุผลที่ต้องการให้ทบทวน</p></div></div>
+            <label className="field"><span>คำชี้แจง <b>*</b></span><textarea rows={7} required minLength={30} maxLength={5000} value={explanation} onChange={(event) => setExplanation(event.target.value)} placeholder="โปรดอธิบายข้อเท็จจริง พร้อมระบุข้อมูลที่ต้องการให้ทีมงานทบทวน" /><small className="field-hint">{explanation.length}/5,000 ตัวอักษร · คำชี้แจงจะถูกเก็บเป็นความลับ</small></label>
+            <div className="consent-note"><Icon icon={faCircleInfo} /><span>เมื่อมีคำอุทธรณ์ รายงานที่เกี่ยวข้องจะถูกซ่อนชั่วคราวระหว่างการตรวจสอบ เพื่อรักษาความเป็นธรรมให้ทุกฝ่าย</span></div>
+            <button className="button button-primary submit-button" disabled={busy || publicId.trim().length < 5 || explanation.trim().length < 30}>{busy ? <span className="spinner" /> : <Icon icon={faPaperPlane} />} ส่งคำอุทธรณ์</button>
+          </form>
+          <aside className="form-aside"><div className="aside-card"><Icon icon={faScaleBalanced} /><strong>สิทธิในการชี้แจง</strong><p>ผู้ที่เกี่ยวข้องสามารถชี้แจงข้อเท็จจริงและส่งหลักฐานประกอบการพิจารณาได้</p></div><div className="aside-card"><Icon icon={faClock} /><strong>ตรวจสอบอย่างเป็นกลาง</strong><p>ทีมงานจะตรวจสอบข้อมูลทั้งสองฝ่ายก่อนสรุปผลและปรับปรุงสถานะรายงาน</p></div></aside>
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface Article { slug: string; title: string; summary: string; category: string; published_at: string }
+function KnowledgePage() {
+  const [articles, setArticles] = useState<Article[]>([]);
+  useEffect(() => { api<{ articles: Article[] }>("/api/knowledge").then((result) => setArticles(result.articles)).catch(() => setArticles([])); }, []);
+  return <div className="page-stack"><PageTitle eyebrow="KNOWLEDGE CENTER" title="ข่าวสารและความรู้" detail="แนวทางป้องกันภัยและรับมือปัญหาการซื้อขายออนไลน์" /><div className="article-grid">{articles.map((article, index) => <NavLink to={`/knowledge/${article.slug}`} className="article-card panel" key={article.slug}><div className={`article-art art-${index % 3}`}><Icon icon={index % 3 === 0 ? faShieldHalved : index % 3 === 1 ? faFileLines : faTriangleExclamation} /></div><div className="article-content"><span className="article-category">{article.category}</span><h3>{article.title}</h3><p>{article.summary}</p><span className="text-link">อ่านเพิ่มเติม <Icon icon={faArrowRight} /></span></div></NavLink>)}</div>{articles.length === 0 && <EmptyState icon={faBookOpen} title="ยังไม่มีบทความ" detail="บทความความรู้จะปรากฏที่นี่เมื่อผู้ดูแลเผยแพร่" />}</div>;
+}
+
+function ArticlePage() {
+  const { slug = "" } = useParams();
+  const [article, setArticle] = useState<any>(null);
+  useEffect(() => { api<{ article: any }>(`/api/knowledge/${encodeURIComponent(slug)}`).then((result) => setArticle(result.article)).catch(() => setArticle(null)); }, [slug]);
+  return <div className="page-stack"><NavLink to="/knowledge" className="back-link">← กลับไปหน้าความรู้</NavLink>{article ? <article className="panel article-detail"><span className="article-category">{article.category}</span><h1>{article.title}</h1><p className="article-lead">{article.summary}</p><div className="article-body">{String(article.body_markdown).split("\n\n").map((paragraph: string, index: number) => <p key={index}>{paragraph}</p>)}</div></article> : <EmptyState icon={faBookOpen} title="ไม่พบบทความ" />}</div>;
+}
+
+function AccountPage({ user, onLogin }: { user: User | null; onLogin: () => void }) {
+  const [reports, setReports] = useState<any[]>([]);
+  const [appeals, setAppeals] = useState<any[]>([]);
+  const [alerts, setAlerts] = useState<any[]>([]);
+  const [showAlertForm, setShowAlertForm] = useState(false);
+  const [alertType, setAlertType] = useState("bank_account");
+  const [alertValue, setAlertValue] = useState("");
+  const load = useCallback(async () => {
+    if (!user) return;
+    try {
+      const [r, a, w] = await Promise.all([
+        api<{ reports: any[] }>("/api/me/reports"), api<{ appeals: any[] }>("/api/me/appeals"), api<{ alerts: any[] }>("/api/me/alerts"),
+      ]);
+      setReports(r.reports); setAppeals(a.appeals); setAlerts(w.alerts);
+    } catch (error) { toast.error(error instanceof Error ? error.message : "โหลดข้อมูลบัญชีไม่สำเร็จ"); }
+  }, [user]);
+  useEffect(() => { void load(); }, [load]);
+  const saveAlert = async (event: FormEvent) => {
+    event.preventDefault();
+    try { await api("/api/me/alerts", { method: "POST", body: JSON.stringify({ subjectType: alertType, subjectValue: alertValue }) }); toast.success("บันทึกข้อมูลสำหรับติดตามแล้ว"); setAlertValue(""); setShowAlertForm(false); void load(); }
+    catch (error) { toast.error(error instanceof Error ? error.message : "บันทึกไม่สำเร็จ"); }
+  };
+  const removeAlert = async (id: string) => {
+    try { await api(`/api/me/alerts/${id}`, { method: "DELETE" }); toast.success("ลบการติดตามแล้ว"); void load(); }
+    catch { toast.error("ไม่สามารถลบข้อมูลได้"); }
+  };
+  if (!user) return <div className="page-stack"><PageTitle eyebrow="MY ACCOUNT" title="บัญชีของฉัน" detail="จัดการข้อมูลและติดตามสถานะการใช้งาน" /><LoginGate onLogin={onLogin} title="เข้าสู่ระบบเพื่อดูบัญชีของคุณ" detail="ดูประวัติรายงาน คำอุทธรณ์ และข้อมูลที่บันทึกเพื่อติดตาม" /></div>;
+  return (
+    <div className="page-stack">
+      <PageTitle eyebrow="MY ACCOUNT" title="บัญชีของฉัน" detail="จัดการข้อมูลและติดตามสถานะการใช้งาน" />
+      <div className="profile-panel panel"><div className="profile-avatar">{user.avatar_url ? <img src={user.avatar_url} alt="" /> : <Icon icon={faUser} />}</div><div className="profile-details"><strong>{user.display_name}</strong><span>{user.email}</span><small><Icon icon={faCircleCheck} /> ยืนยันตัวตนผ่าน Google แล้ว</small></div><span className="verified-label">Google account</span></div>
+      <div className="account-grid"><div className="panel account-stat"><span>รายงานของฉัน</span><strong>{reports.length}</strong><small>รายการทั้งหมด</small></div><div className="panel account-stat"><span>คำอุทธรณ์</span><strong>{appeals.length}</strong><small>รายการทั้งหมด</small></div><div className="panel account-stat"><span>รายการติดตาม</span><strong>{alerts.length}</strong><small>ข้อมูลที่บันทึกไว้</small></div></div>
+      <div className="section-heading"><div><div className="eyebrow">MY REPORTS</div><h2>รายงานของฉัน</h2></div><NavLink to="/report" className="button button-outline button-small"><Icon icon={faPlus} /> ส่งรายงานใหม่</NavLink></div>
+      <div className="panel report-list-panel">{reports.length ? reports.map((report) => <div className="report-row" key={report.public_id}><div className="report-type-icon"><Icon icon={faFileLines} /></div><div className="report-row-main"><strong>{report.public_id}</strong><p>{report.category} · {report.masked_value}</p><small>{new Date(report.created_at).toLocaleDateString("th-TH")}</small></div><StatusPill status={report.status} /></div>) : <EmptyState title="ยังไม่มีรายงานที่ส่ง" detail="รายงานที่คุณส่งจะปรากฏในส่วนนี้" />}</div>
+      <div className="section-heading"><div><div className="eyebrow">MY APPEALS</div><h2>คำชี้แจงและอุทธรณ์</h2></div></div>
+      <div className="panel report-list-panel">{appeals.length ? appeals.map((appeal) => <div className="report-row" key={appeal.public_id}><div className="report-type-icon"><Icon icon={faScaleBalanced} /></div><div className="report-row-main"><strong>{appeal.public_id}</strong><p>รายงานที่เกี่ยวข้อง: {appeal.report_public_id}</p><small>{new Date(appeal.created_at).toLocaleDateString("th-TH")}</small></div><StatusPill status={appeal.status} /></div>) : <EmptyState title="ไม่มีคำอุทธรณ์" detail="คำอุทธรณ์ที่คุณยื่นจะปรากฏที่นี่" />}</div>
+      <div className="section-heading"><div><div className="eyebrow">SCAM ALERT WATCHLIST</div><h2>ข้อมูลที่ติดตาม</h2></div><button className="button button-outline button-small" onClick={() => setShowAlertForm((value) => !value)}><Icon icon={faPlus} /> เพิ่มข้อมูลติดตาม</button></div>
+      {showAlertForm && <form className="panel inline-form" onSubmit={saveAlert}><label className="field"><span>ประเภทข้อมูล</span><select value={alertType} onChange={(event) => setAlertType(event.target.value)}><option value="bank_account">เลขบัญชีธนาคาร</option><option value="phone">เบอร์โทรศัพท์</option><option value="promptpay">พร้อมเพย์</option><option value="seller_name">ชื่อร้านค้า</option><option value="social_url">Social URL</option><option value="website">เว็บไซต์</option></select></label><label className="field"><span>ข้อมูลที่ต้องการติดตาม</span><input value={alertValue} onChange={(event) => setAlertValue(event.target.value)} minLength={3} required /></label><button className="button button-primary" type="submit">บันทึก</button></form>}
+      <div className="panel report-list-panel">{alerts.length ? alerts.map((alert) => <div className="report-row" key={alert.id}><div className="report-type-icon"><Icon icon={faBell} /></div><div className="report-row-main"><strong>{alert.masked_value}</strong><p>รายงานที่เผยแพร่ตรงกัน {alert.matching_reports} รายการ</p></div><button className="icon-button danger-icon" onClick={() => void removeAlert(alert.id)} aria-label="ลบรายการติดตาม"><Icon icon={faXmark} /></button></div>) : <EmptyState icon={faBell} title="ยังไม่มีข้อมูลที่ติดตาม" detail="บันทึกเลขบัญชีหรือข้อมูลที่ต้องการกลับมาตรวจสอบได้" />}</div>
+    </div>
+  );
+}
+
+function AdminPage({ user }: { user: User | null }) {
+  const [summary, setSummary] = useState<any>(null);
+  const [reports, setReports] = useState<any[]>([]);
+  const [appeals, setAppeals] = useState<any[]>([]);
+  const [tab, setTab] = useState("reports");
+  const [reviewItem, setReviewItem] = useState<any>(null);
+  const [publicSummary, setPublicSummary] = useState("");
+  const [moderationNote, setModerationNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => {
+    if (!user?.isAdmin) return;
+    try {
+      const [s, r, a] = await Promise.all([
+        api<any>("/api/admin/summary"), api<{ reports: any[] }>("/api/admin/reports?status=pending"), api<{ appeals: any[] }>("/api/admin/appeals"),
+      ]);
+      setSummary(s); setReports(r.reports); setAppeals(a.appeals);
+    } catch (error) { toast.error(error instanceof Error ? error.message : "ไม่สามารถโหลดข้อมูลผู้ดูแลได้"); }
+  }, [user]);
+  useEffect(() => { void load(); }, [load]);
+  if (!user) return <div className="page-stack"><PageTitle eyebrow="ADMIN CONSOLE" title="จัดการระบบ" /><div className="gate-card panel"><div className="gate-icon"><Icon icon={faLock} /></div><h2>เข้าสู่ระบบก่อนใช้งาน</h2><p>ส่วนผู้ดูแลต้องใช้บัญชี Google ที่ได้รับสิทธิ์</p></div></div>;
+  if (!user.isAdmin) return <div className="page-stack"><PageTitle eyebrow="ADMIN CONSOLE" title="จัดการระบบ" /><EmptyState icon={faLock} title="ไม่มีสิทธิ์เข้าถึง" detail="บัญชีนี้ไม่ได้รับอนุญาตให้ใช้งานระบบผู้ดูแล" /></div>;
+  const review = async (status: "published" | "rejected") => {
+    if (!reviewItem) return;
+    setBusy(true);
+    try {
+      await api(`/api/admin/reports/${reviewItem.id}`, { method: "PATCH", body: JSON.stringify({ status, publicSummary, moderationNote }) });
+      toast.success(status === "published" ? "เผยแพร่รายงานแล้ว" : "ปฏิเสธรายงานแล้ว"); setReviewItem(null); setPublicSummary(""); setModerationNote(""); void load();
+    } catch (error) { toast.error(error instanceof Error ? error.message : "บันทึกผลการตรวจสอบไม่สำเร็จ"); }
+    finally { setBusy(false); }
+  };
+  const reviewAppeal = async (id: string, status: string) => {
+    try { await api(`/api/admin/appeals/${id}`, { method: "PATCH", body: JSON.stringify({ status }) }); toast.success("อัปเดตผลอุทธรณ์แล้ว"); void load(); }
+    catch (error) { toast.error(error instanceof Error ? error.message : "อัปเดตไม่สำเร็จ"); }
+  };
+  return (
+    <div className="page-stack">
+      <PageTitle eyebrow="ADMIN CONSOLE" title="จัดการระบบ" detail="ตรวจสอบรายงาน อุทธรณ์ และติดตามการดำเนินงานของทีม" action={<span className="admin-secure"><Icon icon={faLock} /> ADMIN ACCESS</span>} />
+      <div className="admin-stat-grid"><StatCard icon={faClock} label="รายงานรอตรวจสอบ" value={summary?.pendingReports} tone="amber" /><StatCard icon={faScaleBalanced} label="อุทธรณ์ที่รอพิจารณา" value={summary?.pendingAppeals} tone="violet" /><StatCard icon={faCircleCheck} label="รายงานที่เผยแพร่" value={summary?.publishedReports} tone="green" /><StatCard icon={faUsers} label="สมาชิกทั้งหมด" value={summary?.members} tone="blue" /></div>
+      <div className="admin-tabs"><button className={tab === "reports" ? "active" : ""} onClick={() => setTab("reports")}>รายงานที่รอตรวจสอบ <span>{reports.length}</span></button><button className={tab === "appeals" ? "active" : ""} onClick={() => setTab("appeals")}>คำอุทธรณ์ <span>{appeals.length}</span></button></div>
+      {tab === "reports" ? <div className="admin-queue">{reports.length ? reports.map((item) => <div className="panel queue-card" key={item.id}><div className="queue-top"><span className="report-id">{item.publicId}</span><StatusPill status="pending" /></div><h3>{item.subjectRole === "seller" ? "รายงานผู้ขาย" : "รายงานผู้ซื้อ"} · {item.category}</h3><div className="queue-meta"><span>ข้อมูล: {item.subjectValue}</span><span>ผู้รายงาน: {item.reporterEmail}</span><span>หลักฐาน: {item.evidenceCount} ไฟล์</span></div><p className="queue-description">{item.description}</p><button className="button button-primary button-small" onClick={() => { setReviewItem(item); setPublicSummary(""); setModerationNote(""); }}>ตรวจสอบรายงาน <Icon icon={faArrowRight} /></button></div>) : <EmptyState title="ไม่มีรายงานที่รอตรวจสอบ" detail="รายงานใหม่จะแสดงที่นี่เมื่อสมาชิกส่งเข้าระบบ" />}</div> : <div className="admin-queue">{appeals.length ? appeals.map((item) => <div className="panel queue-card" key={item.id}><div className="queue-top"><span className="report-id">{item.publicId}</span><StatusPill status={item.status} /></div><h3>อุทธรณ์รายงาน {item.reportPublicId}</h3><p className="queue-description">{item.explanation}</p><div className="queue-meta"><span>ผู้ยื่น: {item.appellantEmail}</span><span>{new Date(item.createdAt).toLocaleString("th-TH")}</span></div><div className="queue-actions"><button className="button button-primary button-small" onClick={() => void reviewAppeal(item.id, "accepted")}>รับอุทธรณ์ / นำรายงานออก</button><button className="button button-outline button-small" onClick={() => void reviewAppeal(item.id, "rejected")}>ปฏิเสธอุทธรณ์</button><button className="button button-quiet button-small" onClick={() => void reviewAppeal(item.id, "need_more_info")}>ขอข้อมูลเพิ่ม</button></div></div>) : <EmptyState title="ไม่มีคำอุทธรณ์ที่รอพิจารณา" />}</div>}
+      <Dialog.Root open={Boolean(reviewItem)} onOpenChange={(open) => !open && setReviewItem(null)}>
+        <Dialog.Portal><Dialog.Overlay className="dialog-overlay" /><Dialog.Content className="dialog-content review-dialog"><Dialog.Close className="dialog-close" aria-label="ปิด"><Icon icon={faXmark} /></Dialog.Close><Dialog.Title className="dialog-title">ตรวจสอบรายงาน {reviewItem?.publicId}</Dialog.Title><Dialog.Description className="dialog-description">ตรวจสอบข้อเท็จจริงและหลักฐานก่อนพิจารณาเผยแพร่</Dialog.Description>
+          {reviewItem && <div className="review-detail"><div><b>ข้อมูลเป้าหมาย:</b> {reviewItem.subjectValue}</div><div><b>หมวดหมู่:</b> {reviewItem.category}</div><div><b>รายละเอียดส่วนตัว:</b><p>{reviewItem.description}</p></div><div><b>ผู้รายงาน:</b> {reviewItem.reporterEmail}</div><div><b>หลักฐาน:</b> {reviewItem.evidenceCount} ไฟล์ <small>ไฟล์จริงต้องเรียกดูผ่าน API ที่มีสิทธิ์ Admin เท่านั้น</small></div></div>}
+          <label className="field"><span>สรุปสาธารณะ (ต้องกรอกก่อนเผยแพร่)</span><textarea rows={4} value={publicSummary} onChange={(event) => setPublicSummary(event.target.value)} placeholder="สรุปเฉพาะข้อเท็จจริงที่ผ่านการตรวจสอบ และลบข้อมูลส่วนบุคคลออกแล้ว" /></label>
+          <label className="field"><span>บันทึกภายใน (ไม่แสดงต่อสาธารณะ)</span><textarea rows={2} value={moderationNote} onChange={(event) => setModerationNote(event.target.value)} placeholder="หมายเหตุสำหรับทีมงาน" /></label>
+          <div className="dialog-actions"><button className="button button-outline" onClick={() => void review("rejected")} disabled={busy}>ปฏิเสธรายงาน</button><button className="button button-primary" onClick={() => void review("published")} disabled={busy || publicSummary.trim().length < 20}>{busy ? <span className="spinner" /> : <Icon icon={faCheck} />} อนุมัติและเผยแพร่</button></div>
+        </Dialog.Content></Dialog.Portal>
+      </Dialog.Root>
+    </div>
+  );
+}
+
+function App() {
+  return <BrowserRouter><Shell /></BrowserRouter>;
+}
+
+export default App;
