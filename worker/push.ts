@@ -60,7 +60,7 @@ export async function sendPushToUsers(
         },
       };
       const request = await buildPushPayload({
-        data: payload,
+        data: { title: payload.title, body: payload.body, url: payload.url ?? null, notificationId: payload.notificationId ?? null, image: payload.image ?? null, kind: payload.kind ?? null },
         options: { ttl: 3600, urgency: "high" },
       }, subscription, vapid);
       const response = await fetch(subscription.endpoint, request);
