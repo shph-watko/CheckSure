@@ -208,6 +208,23 @@ export async function savePushSubscription(
        last_used_at = datetime('now')`,
   ).bind(crypto.randomUUID(), userId, endpointHash, endpointCiphertext, p256dhCiphertext, authCiphertext,
     userAgent?.slice(0, 300) ?? null).run();
+
+  // When a device renews its VAPID subscription, enqueue its recent unread
+  // inbox items as well. This recovers notifications that were queued against
+  // an expired/rotated subscription before the device re-registered.
+  const stored = await env.DB.prepare(
+    "SELECT id FROM push_subscriptions WHERE endpoint_hash = ? AND user_id = ?",
+  ).bind(endpointHash, userId).first<{ id: string }>();
+  if (stored?.id) {
+    await env.DB.prepare(
+      `INSERT OR IGNORE INTO notification_push_queue (id, notification_id, subscription_id)
+       SELECT n.id || ':' || ?, n.id, ?
+       FROM notifications n
+       JOIN notification_recipients nr ON nr.notification_id = n.id
+       WHERE nr.user_id = ? AND nr.read_at IS NULL AND n.status = 'sent'
+         AND n.created_at >= datetime('now', '-7 days')`,
+    ).bind(stored.id, stored.id, userId).run();
+  }
 }
 
 export async function deletePushSubscription(env: Env, userId: string, subscription: PushSubscription): Promise<void> {
