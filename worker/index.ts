@@ -738,8 +738,8 @@ app.get("/api/announcements", async (c) => {
     `SELECT id, title, summary, body_json, starts_at, ends_at, published_at
      FROM announcements
      WHERE status = 'published' AND show_on_home = 1
-       AND (starts_at IS NULL OR starts_at <= datetime('now'))
-       AND (ends_at IS NULL OR ends_at >= datetime('now'))
+       AND (starts_at IS NULL OR datetime(starts_at) <= datetime('now'))
+       AND (ends_at IS NULL OR datetime(ends_at) >= datetime('now'))
      ORDER BY published_at DESC LIMIT 10`,
   ).all();
   return c.json({ announcements: rows.results ?? [] });
@@ -752,6 +752,7 @@ app.get("/api/content/media/:id", async (c) => {
   if (!row) return jsonError(c, "ไม่พบไฟล์", 404);
   const admin = await requireAdmin(c);
   let allowed = Boolean(admin);
+  let isPublicContent = false;
   if (!allowed) {
     const publicContent = await c.env.DB.prepare(
       `SELECT 1 AS ok FROM content_media cm
@@ -764,7 +765,7 @@ app.get("/api/content/media/:id", async (c) => {
            AND (an.ends_at IS NULL OR an.ends_at >= datetime('now')))
        ) LIMIT 1`,
     ).bind(row.id).first();
-    if (publicContent) allowed = true;
+    if (publicContent) { allowed = true; isPublicContent = true; }
   }
   if (!allowed) {
     const user = await requireUser(c);
@@ -783,7 +784,7 @@ app.get("/api/content/media/:id", async (c) => {
   const inline = row.content_type.startsWith("image/") || row.content_type === "application/pdf";
   c.header("Content-Type", row.content_type);
   c.header("Content-Disposition", `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(row.original_name)}`);
-  c.header("Cache-Control", admin ? "private, no-store" : "public, max-age=300");
+  c.header("Cache-Control", isPublicContent ? "public, max-age=300" : "private, no-store");
   c.header("X-Content-Type-Options", "nosniff");
   c.header("Content-Security-Policy", "default-src 'none'; sandbox");
   return c.body(object.body);
