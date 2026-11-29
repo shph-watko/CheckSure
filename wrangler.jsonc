@@ -23,5 +23,6 @@
       "bucket_name": "checksure-evidence"
     }
   ],
+  "triggers": { "crons": ["* * * * *"] },
   "observability": { "enabled": true }
 }
