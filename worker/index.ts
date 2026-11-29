@@ -4,7 +4,7 @@ import { jwtVerify, createRemoteJWKSet } from "jose";
 import { z } from "zod";
 import type { Env, User } from "./types";
 import { validateRichDocument } from "./rich-content";
-import { deletePushSubscription, savePushSubscription, sendPushToUsers } from "./push";
+import { deletePushSubscription, processPushQueue, queueNotificationPush, savePushSubscription } from "./push";
 import {
   createLookupHash,
   createPkceChallenge,
@@ -217,11 +217,8 @@ async function createUserNotification(
     ).bind(id, userId)),
   ];
   await env.DB.batch(statements);
-  const push = await sendPushToUsers(env, uniqueIds, {
-    title: notification.title, body: notification.body,
-    url: notification.urlPath ?? "/notifications", notificationId: id, kind: notification.type,
-  });
-  return { notificationId: id, recipients: uniqueIds.length, push };
+  const queued = await queueNotificationPush(env, id);
+  return { notificationId: id, recipients: uniqueIds.length, push: { queued } };
 }
 
 async function createBroadcastNotification(
@@ -238,16 +235,8 @@ async function createBroadcastNotification(
       "INSERT INTO notification_recipients (notification_id, user_id) SELECT ?, id FROM users",
     ).bind(id),
   ]);
-  const allUsers = await env.DB.prepare("SELECT id FROM users ORDER BY created_at LIMIT 1000").all<{ id: string }>();
-  const userIds = (allUsers.results ?? []).map((row) => row.id);
-  const push = await sendPushToUsers(env, userIds, {
-    title: notification.title,
-    body: notification.body,
-    url: notification.urlPath,
-    notificationId: id,
-    kind: notification.type,
-  });
-  return { notificationId: id, push };
+  const queued = await queueNotificationPush(env, id);
+  return { notificationId: id, push: { queued } };
 }
 
 function makePublicId(prefix: "CS" | "AP") {
@@ -1339,17 +1328,14 @@ app.post("/api/admin/notifications", async (c) => {
       c.env.DB.prepare("INSERT INTO notification_recipients (notification_id, user_id) VALUES (?, ?)").bind(notificationId, userId))),
   ];
   await c.env.DB.batch(statements);
-  const push = await sendPushToUsers(c.env, recipients, {
-    title: parsed.data.title, body: parsed.data.body, url: parsed.data.urlPath ?? "/notifications",
-    notificationId, kind: "custom",
-  });
+  const queued = await queueNotificationPush(c.env, notificationId);
   if (parsed.data.imageMediaId) {
     // The media route checks the recipient row before serving targeted notification images.
   }
   await writeAudit(c.env, admin.id, "notification_sent", "notification", notificationId, {
-    targetType: parsed.data.targetType, recipientCount: recipients.length, push,
+    targetType: parsed.data.targetType, recipientCount: recipients.length, pushQueued: queued,
   });
-  return c.json({ ok: true, notificationId, recipientCount: recipients.length, push }, 201);
+  return c.json({ ok: true, notificationId, recipientCount: recipients.length, push: { queued } }, 201);
 });
 
 app.get("/api/admin/articles", async (c) => {
@@ -1513,4 +1499,9 @@ app.onError((error, c) => {
   return c.json({ error: "เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่อีกครั้ง" }, 500);
 });
 
-export default app;
+export default {
+  fetch: app.fetch,
+  scheduled(_controller: ScheduledController, env: Env, context: ExecutionContext) {
+    context.waitUntil(processPushQueue(env));
+  },
+};
