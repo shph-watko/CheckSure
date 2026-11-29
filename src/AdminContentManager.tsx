@@ -36,6 +36,10 @@ interface PastNotification {
   target_type: string;
   created_at: string;
   recipient_count: number;
+  push_total: number;
+  push_sent: number;
+  push_pending: number;
+  push_failed: number;
 }
 interface MediaResponse { media: UploadedEditorialMedia }
 
@@ -301,7 +305,20 @@ export default function AdminContentManager({ mode }: { mode: Mode }) {
       </section>
       <section className="admin-history-section">
         <div className="section-heading"><h3>ประวัติการแจ้งเตือน</h3><button className="button button-outline button-small" onClick={() => void load()}><FontAwesomeIcon icon={faRotate}/> รีเฟรช</button></div>
-        <div className="admin-content-list">{history.map((item) => <div className="panel admin-content-row" key={item.id}><div><strong>{item.title}</strong><p>{item.body}</p><small>{item.target_type === "all" ? "สมาชิกทั้งหมด" : item.recipient_count + " บัญชี"} · {new Date(item.created_at).toLocaleString("th-TH")}</small></div></div>)}</div>
+        <div className="admin-content-list">{history.map((item) => <div className="panel admin-content-row admin-notification-history-row" key={item.id}>
+          <div className="admin-content-row-copy">
+            <strong>{item.title}</strong><p>{item.body}</p>
+            <small>{item.target_type === "all" ? "สมาชิกทั้งหมด" : item.recipient_count + " บัญชี"} · {new Date(item.created_at).toLocaleString("th-TH")}</small>
+            <div className="push-delivery-summary">
+              <span><b>{item.recipient_count.toLocaleString("th-TH")}</b> Inbox</span>
+              <span><b>{item.push_total.toLocaleString("th-TH")}</b> อุปกรณ์ที่เข้าคิว</span>
+              <span className="push-delivery-sent"><b>{item.push_sent.toLocaleString("th-TH")}</b> ส่งถึงบริการ Push แล้ว</span>
+              <span className="push-delivery-pending"><b>{item.push_pending.toLocaleString("th-TH")}</b> รอส่ง</span>
+              <span className="push-delivery-failed"><b>{item.push_failed.toLocaleString("th-TH")}</b> ล้มเหลว</span>
+            </div>
+            {item.push_total === 0 && <div className="push-delivery-help">ยังไม่มีอุปกรณ์ที่สมัครรับ Web Push ในกลุ่มผู้รับนี้ การแจ้งเตือนยังอยู่ใน Inbox เท่านั้น</div>}
+          </div>
+        </div>)}</div>
       </section>
     </div>;
   }
