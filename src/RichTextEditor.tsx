@@ -5,7 +5,7 @@ import Underline from "@tiptap/extension-underline";
 import Link from "@tiptap/extension-link";
 import Image from "@tiptap/extension-image";
 import TextAlign from "@tiptap/extension-text-align";
-import { TextStyle, Color } from "@tiptap/extension-text-style";
+import { TextStyle, Color, FontSize, FontFamily } from "@tiptap/extension-text-style";
 import Highlight from "@tiptap/extension-highlight";
 import Table from "@tiptap/extension-table";
 import TableRow from "@tiptap/extension-table-row";
@@ -14,7 +14,7 @@ import TableCell from "@tiptap/extension-table-cell";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { apiUrl } from "./api";
 import {
-  faAlignCenter, faAlignLeft, faAlignRight, faBold, faHeading,
+  faAlignCenter, faAlignLeft, faAlignRight, faAlignJustify, faBold, faHeading,
   faHighlighter, faImage, faItalic, faListOl, faListUl,
   faPaperclip, faRedo, faStrikethrough, faTable, faUnderline,
   faUndo,
@@ -69,6 +69,8 @@ const extensions = [
   TextAlign.configure({ types: ["heading", "paragraph"] }),
   TextStyle,
   Color,
+  FontSize,
+  FontFamily,
   Highlight.configure({ multicolor: true }),
   Table.configure({ resizable: true }),
   TableRow,
@@ -162,6 +164,12 @@ export function RichTextEditor({
         }}>
           <option value="p">เนื้อหาปกติ</option><option value="1">หัวข้อ 1</option><option value="2">หัวข้อ 2</option><option value="3">หัวข้อ 3</option>
         </select>
+        <select className="rich-heading-select rich-font-size-select" aria-label="ขนาดตัวอักษร" defaultValue="16px" onChange={(event) => editor.chain().focus().setFontSize(event.target.value).run()}>
+          <option value="12px">12</option><option value="14px">14</option><option value="16px">16</option><option value="18px">18</option><option value="20px">20</option><option value="24px">24</option><option value="28px">28</option><option value="32px">32</option><option value="36px">36</option>
+        </select>
+        <select className="rich-heading-select rich-font-family-select" aria-label="แบบอักษร" defaultValue="TH Sarabun PSK" onChange={(event) => editor.chain().focus().setFontFamily(event.target.value).run()}>
+          <option value="TH Sarabun PSK">TH Sarabun</option><option value="Arial">Arial</option><option value="Tahoma">Tahoma</option><option value="Georgia">Georgia</option><option value="Verdana">Verdana</option>
+        </select>
         <span className="rich-toolbar-separator"/>
         <ToolbarButton editor={editor} label="ตัวหนา" icon={faBold} active={editor.isActive("bold")} onClick={() => editor.chain().focus().toggleBold().run()}/>
         <ToolbarButton editor={editor} label="ตัวเอียง" icon={faItalic} active={editor.isActive("italic")} onClick={() => editor.chain().focus().toggleItalic().run()}/>
@@ -173,6 +181,7 @@ export function RichTextEditor({
         <ToolbarButton editor={editor} label="ชิดซ้าย" icon={faAlignLeft} active={editor.isActive({ textAlign: "left" })} onClick={() => editor.chain().focus().setTextAlign("left").run()}/>
         <ToolbarButton editor={editor} label="กึ่งกลาง" icon={faAlignCenter} active={editor.isActive({ textAlign: "center" })} onClick={() => editor.chain().focus().setTextAlign("center").run()}/>
         <ToolbarButton editor={editor} label="ชิดขวา" icon={faAlignRight} active={editor.isActive({ textAlign: "right" })} onClick={() => editor.chain().focus().setTextAlign("right").run()}/>
+        <ToolbarButton editor={editor} label="จัดเต็มบรรทัด" icon={faAlignJustify} active={editor.isActive({ textAlign: "justify" })} onClick={() => editor.chain().focus().setTextAlign("justify").run()}/>
         <span className="rich-toolbar-separator"/>
         <ToolbarButton editor={editor} label="รายการจุด" icon={faListUl} active={editor.isActive("bulletList")} onClick={() => editor.chain().focus().toggleBulletList().run()}/>
         <ToolbarButton editor={editor} label="รายการลำดับ" icon={faListOl} active={editor.isActive("orderedList")} onClick={() => editor.chain().focus().toggleOrderedList().run()}/>
