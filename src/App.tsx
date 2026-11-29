@@ -7,7 +7,7 @@ import {
   faCircleCheck, faCircleExclamation, faClock, faDatabase, faFilter, faGaugeHigh, faHouse,
   faMagnifyingGlass, faPenToSquare, faPlus, faRightFromBracket, faShieldHalved,
   faTriangleExclamation, faUser, faUserCheck, faUsers, faXmark, faCloudArrowUp,
-  faLock, faFileLines, faScaleBalanced, faCircleInfo, faPaperPlane, faCode, faFilePdf,
+  faLock, faFileLines, faScaleBalanced, faCircleInfo, faPaperPlane, faCode,
 } from "@fortawesome/free-solid-svg-icons";
 import { faGoogle } from "@fortawesome/free-brands-svg-icons";
 import { toast } from "./notice";
