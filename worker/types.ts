@@ -11,6 +11,9 @@ export interface Env {
   ENCRYPTION_KEY: string;
   SEARCH_HMAC_SECRET: string;
   ADMIN_EMAILS: string;
+  VAPID_SUBJECT?: string;
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
 }
 
 export interface User {
